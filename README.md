@@ -1,12 +1,22 @@
+<img width="150" height="150" align="left" style="float: left; margin: 0 10px 0 0;" alt="Moth icon" src="docs/assets/moth-icon.png">
+
 # Moth
 
-A MIPS assembler and step debugger. It shows the source line, the 32-bit machine word, and the register it changes in one view.
+Moth is a MIPS assembler and debugger. It turns MIPS source into machine words and keeps the source line, address, and bit fields in one place.
 
-## Development
+The assembler is complete. The interpreter and debugger are the current work.
 
-Requires Python 3.11+.
+<br clear="left">
+
+![Moth banner](docs/assets/moth-banner.gif)
+
+# How to install
+
+Requires Python 3.11 or newer.
 
 ```sh
+git clone https://github.com/FearThePLOTO/Moth.git
+cd Moth
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -e ".[dev]"
@@ -14,7 +24,21 @@ python -m pip install -e ".[dev]"
 
 On Windows, activate with `.venv\Scripts\activate`.
 
-Run the tests and checks:
+The UI needs Qt:
+
+```sh
+python -m pip install -e ".[ui]"
+```
+
+# Usage
+
+Open the UI:
+
+```sh
+python -m moth.ui
+```
+
+# Development
 
 ```sh
 python -m pytest
@@ -22,10 +46,8 @@ ruff check .
 ruff format --check .
 ```
 
-CI runs the same checks on Ubuntu and Windows.
+CI runs the tests on Ubuntu and Windows, checks the UI offscreen, and runs Ruff.
 
-The UI dependency is optional:
+# License
 
-```sh
-python -m pip install -e ".[ui]"
-```
+MIT. See [LICENSE](LICENSE).
