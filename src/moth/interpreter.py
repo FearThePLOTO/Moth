@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from moth.bits import u32
 from moth.decode import decode
+from moth.interpreter_control import CONTROL_MNEMONICS, execute_control
 from moth.memory import AlignmentError
 from moth.model import Program
 from moth.state import State
@@ -57,6 +58,7 @@ class Interpreter:
         self.state = state
         self.halted = False
         self.output = ""
+        self.call_stack = []
         self._by_address = {i.address: i for i in program.instructions}
         for addr, byte in program.data.items():
             if u32(addr) not in state.memory.data:
@@ -90,18 +92,26 @@ class Interpreter:
             raise ExecutionError(address, word, str(exc)) from exc
 
         handler = _HANDLERS.get(decoded.mnemonic)
-        if handler is None:
+        if handler is None and decoded.mnemonic not in CONTROL_MNEMONICS:
             raise ExecutionError(address, word, f"Cannot run '{decoded.mnemonic}'")
 
         before = [self.state.read_reg(n) for n in range(32)]
         try:
-            handler(self.state, decoded.fields)
+            if decoded.mnemonic in CONTROL_MNEMONICS:
+                self.state.pc = execute_control(
+                    decoded.mnemonic,
+                    decoded.fields,
+                    self.state,
+                    self.program,
+                    self.call_stack,
+                )
+            else:
+                handler(self.state, decoded.fields)
+                self.state.pc = u32(address + 4)
         except OverflowError as exc:
             raise ArithmeticOverflowError(address, word) from exc
         except (ValueError, AlignmentError) as exc:
             raise ExecutionError(address, word, str(exc)) from exc
-
-        self.state.pc = address + 4
         after = [self.state.read_reg(n) for n in range(32)]
         changed = tuple(n for n in range(32) if before[n] != after[n])
 

@@ -278,16 +278,11 @@ def test_snapshot_contains_memory():
 
 
 def test_unsupported_instruction_raises_error():
-    # Branches and jumps live in interpreter_control.py and must fail here
+    # Syscalls live in syscalls.py and must fail here
     with pytest.raises(ExecutionError) as exc_info:
-        run_asm(
-            """
-            loop:
-                beq $zero, $zero, loop
-            """
-        )
+        run_asm("syscall")
     assert f"0x{TEXT_START:08X}" in str(exc_info.value)
-    assert "0x1000FFFF" in str(exc_info.value)
+    assert "0x0000000C" in str(exc_info.value)
 
 
 def test_step_past_end_raises_error():
