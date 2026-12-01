@@ -1,5 +1,5 @@
 # TO RUN: python -m pytest tests/test_control_flow.py -v
-# Expected: 35 passed
+# Expected: 36 passed
 
 import pytest
 
@@ -322,7 +322,7 @@ def test_jr_ra_with_empty_stack_just_jumps():
     assert interp.call_stack == []
 
 
-def test_jr_other_register_does_not_pop():
+def test_jr_other_register_returns_to_caller_pops():
     interp = make_interpreter(
         """
         jal  f
@@ -336,4 +336,24 @@ def test_jr_other_register_does_not_pop():
     run_steps(interp, 3)  # jal f, addi $t0, jr $t0
 
     assert interp.state.pc == TEXT_START + 4
+    assert interp.call_stack == []
+
+
+def test_jr_to_another_address_does_not_pop():
+    interp = make_interpreter(
+        """
+        jal  f
+    back:
+        addi $s0, $zero, 1
+    f:
+        jr   $t0
+        """
+    )
+    interp.state.write_reg(8, TEXT_START)
+
+    interp.step()  # jal f
+    assert len(interp.call_stack) == 1
+    interp.step()  # jr $t0
+
+    assert interp.state.pc == TEXT_START
     assert len(interp.call_stack) == 1
