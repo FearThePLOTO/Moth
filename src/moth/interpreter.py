@@ -1,6 +1,6 @@
 """Single-cycle interpreter: fetch, decode, execute one instruction."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from moth.bits import u32
 from moth.decode import decode
@@ -36,8 +36,10 @@ class Snapshot:
     pc: int
     hi: int
     lo: int
+    memory: dict[int, int] = field(default_factory=dict)
     changed_regs: tuple[int, ...] = ()
-    output: str = ""  # unchanged in this task
+    output: str = ""
+    halted: bool = False
 
 
 @dataclass(frozen=True)
@@ -53,7 +55,12 @@ class Interpreter:
     def __init__(self, program: Program, state: State):
         self.program = program
         self.state = state
+        self.halted = False
+        self.output = ""
         self._by_address = {i.address: i for i in program.instructions}
+        for addr, byte in program.data.items():
+            if u32(addr) not in state.memory.data:
+                state.memory.write_byte(addr, byte)
 
     def _snapshot(self, changed: tuple[int, ...]) -> Snapshot:
         s = self.state
@@ -62,7 +69,10 @@ class Interpreter:
             pc=s.pc,
             hi=s.hi,
             lo=s.lo,
+            memory=dict(s.memory.data),
             changed_regs=changed,
+            output=self.output,
+            halted=self.halted,
         )
 
     def step(self) -> StepResult:
@@ -147,7 +157,8 @@ def _div(state: State, f: dict[str, int]) -> None:
     b = _signed(state.read_reg(f["rt"]))
     if b == 0:
         raise ValueError("Division by zero")
-    quotient = int(a / b)
+    q = abs(a) // abs(b)
+    quotient = -q if (a < 0) ^ (b < 0) else q
     remainder = a - quotient * b
     state.lo = u32(quotient)
     state.hi = u32(remainder)

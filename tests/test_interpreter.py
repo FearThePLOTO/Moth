@@ -4,7 +4,7 @@ import pytest
 
 from moth.asm import assemble
 from moth.interpreter import ArithmeticOverflowError, ExecutionError, Interpreter
-from moth.state import TEXT_START, State
+from moth.state import DATA_START, TEXT_START, State
 
 
 def run_asm(source: str) -> State:
@@ -113,6 +113,7 @@ def test_logic_and_set_less_than():
         sltu  $a1, $s0, $s1
         slti  $a2, $s0, 0
         sltiu $a3, $s0, 1
+        sltiu $t8, $s0, -1
         """
     )
 
@@ -126,6 +127,7 @@ def test_logic_and_set_less_than():
     assert state.read_reg(5) == 0  # $a1: 0xFFFFFFFB < 2 (unsigned -> False)
     assert state.read_reg(6) == 1  # $a2: -5 < 0 (signed -> True)
     assert state.read_reg(7) == 0  # $a3: unsigned -> False
+    assert state.read_reg(24) == 1  # $t8: 0xFFFFFFFB < 0xFFFFFFFF (signed-ext imm -> True)
 
 
 def test_shifts_and_lui():
@@ -165,7 +167,7 @@ def test_multiply_and_divide():
     assert state.read_reg(12) == 0xFFFFFFE2  # $t4: -10 * 3 = -30
     assert state.read_reg(13) == 0xFFFFFFFF  # $t5: sign extension in HI
 
-    # Division by zero must raise ExecutionError
+    # QtSPIM traps on division by zero. MARS leaves HI/LO unchanged.
     with pytest.raises(ExecutionError):
         run_asm(
             """
@@ -173,6 +175,26 @@ def test_multiply_and_divide():
             div  $t0, $zero
             """
         )
+
+
+def test_division_truncates_toward_zero():
+    state = run_asm(
+        """
+        addi $t0, $zero, 7
+        addi $t1, $zero, -2
+        div  $t0, $t1
+        mflo $t2
+        mfhi $t3
+        lui  $t4, 0x8000
+        addi $t5, $zero, -1
+        div  $t4, $t5
+        mflo $t6
+        """
+    )
+
+    assert state.read_reg(10) == 0xFFFFFFFD  # 7 / -2 = -3
+    assert state.read_reg(11) == 1  # 7 % -2 = 1
+    assert state.read_reg(14) == 0x80000000  # INT_MIN / -1 wraps
 
 
 def test_memory_loads_and_stores():
@@ -211,13 +233,69 @@ def test_memory_loads_and_stores():
             """
         )
 
+    # Unaligned halfword access must raise ExecutionError
+    with pytest.raises(ExecutionError):
+        run_asm(
+            """
+            lui $s0, 0x1001
+            lh  $t0, 1($s0)
+            """
+        )
+
+
+def test_data_section_is_loaded_into_memory():
+    state = run_asm(
+        """
+        .data
+        num:  .word 0x12345678
+        byte: .byte -5
+        .text
+        la  $s0, num
+        lw  $t0, 0($s0)
+        la  $s1, byte
+        lb  $t1, 0($s1)
+        """
+    )
+
+    assert state.read_reg(8) == 0x12345678  # $t0
+    assert state.read_reg(9) == 0xFFFFFFFB  # $t1
+
+
+def test_snapshot_contains_memory():
+    prog = assemble(
+        """
+        .data
+        n: .word 0x12345678
+        .text
+        addi $t0, $zero, 1
+        """
+    )
+    snap = Interpreter(prog, State()).step().snapshot
+
+    assert snap.memory[DATA_START] == 0x78
+    assert snap.output == ""
+    assert snap.halted is False
+
 
 def test_unsupported_instruction_raises_error():
     # Branches and jumps live in interpreter_control.py and must fail here
-    with pytest.raises(ExecutionError):
+    with pytest.raises(ExecutionError) as exc_info:
         run_asm(
             """
             loop:
                 beq $zero, $zero, loop
             """
         )
+    assert f"0x{TEXT_START:08X}" in str(exc_info.value)
+    assert "0x1000FFFF" in str(exc_info.value)
+
+
+def test_step_past_end_raises_error():
+    prog = assemble("addi $t0, $zero, 1")
+    state = State()
+    interp = Interpreter(prog, state)
+    interp.step()
+
+    with pytest.raises(ExecutionError) as exc_info:
+        interp.step()
+    assert f"0x{TEXT_START + 4:08X}" in str(exc_info.value)
