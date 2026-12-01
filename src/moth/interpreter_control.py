@@ -88,7 +88,7 @@ def execute_control(
 
     if mnemonic == "jr":
         target = state.read_reg(fields["rs"])
-        if fields["rs"] == RA and call_stack:
+        if call_stack and target == call_stack[-1].return_address:
             call_stack.pop()
         return target
 
