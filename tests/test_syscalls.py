@@ -43,7 +43,8 @@ def test_print_string():
 
     assert result.mnemonic == "syscall"
     assert result.snapshot.output == "Hello, MIPS!\n"
-    
+
+
 def test_read_integer_twice():
     program = assemble(
         """
@@ -67,6 +68,7 @@ def test_read_integer_twice():
     assert second_result.snapshot.regs[2] == 0xFFFFFFF7
 
     assert interpreter.inputs == []
+
 
 def test_exit():
     program = assemble(

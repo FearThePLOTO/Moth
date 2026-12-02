@@ -1,5 +1,4 @@
 """Single-cycle interpreter: fetch, decode, execute one instruction."""
-from moth.syscalls import execute_syscall
 
 from dataclasses import dataclass, field
 
@@ -7,8 +6,8 @@ from moth.bits import u32
 from moth.decode import decode
 from moth.interpreter_control import CONTROL_MNEMONICS, execute_control
 from moth.memory import AlignmentError
-from moth.model import Program
 from moth.state import State
+from moth.syscalls import execute_syscall
 
 _INT32_MIN = -0x80000000  # -2147483648
 _INT32_MAX = 0x7FFFFFFF  #  2147483647
@@ -79,7 +78,6 @@ class Interpreter:
             halted=self.halted,
         )
 
-    
     def step(self) -> StepResult:
         if self.halted:
             raise ExecutionError(self.state.pc, None, "Program has halted")
@@ -103,11 +101,7 @@ class Interpreter:
         is_syscall = decoded.mnemonic == "syscall"
         handler = _HANDLERS.get(decoded.mnemonic)
 
-        if (
-            handler is None
-            and decoded.mnemonic not in CONTROL_MNEMONICS
-            and not is_syscall
-        ):
+        if handler is None and decoded.mnemonic not in CONTROL_MNEMONICS and not is_syscall:
             raise ExecutionError(address, word, f"Cannot run '{decoded.mnemonic}'")
 
         before = [self.state.read_reg(n) for n in range(32)]
@@ -138,10 +132,7 @@ class Interpreter:
             raise ExecutionError(address, word, str(exc)) from exc
 
         after = [self.state.read_reg(n) for n in range(32)]
-        changed = tuple(
-            n for n in range(32)
-            if before[n] != after[n]
-        )
+        changed = tuple(n for n in range(32) if before[n] != after[n])
 
         return StepResult(
             address=address,
