@@ -1,4 +1,5 @@
 """Single-cycle interpreter: fetch, decode, execute one instruction."""
+from moth.syscalls import execute_syscall
 
 from dataclasses import dataclass, field
 
@@ -53,12 +54,13 @@ class StepResult:
 
 
 class Interpreter:
-    def __init__(self, program: Program, state: State):
+    def __init__(self, program, state, inputs=None):
         self.program = program
         self.state = state
         self.halted = False
         self.output = ""
         self.call_stack = []
+        self.inputs = list(inputs) if inputs is not None else []
         self._by_address = {i.address: i for i in program.instructions}
         for addr, byte in program.data.items():
             if u32(addr) not in state.memory.data:
@@ -77,12 +79,19 @@ class Interpreter:
             halted=self.halted,
         )
 
+    
     def step(self) -> StepResult:
+        if self.halted:
+            raise ExecutionError(self.state.pc, None, "Program has halted")
+
         address = self.state.pc
         instruction = self._by_address.get(address)
+
         if instruction is None:
             raise ExecutionError(address, None, "No instruction")
+
         word = instruction.word
+
         if word is None:
             raise ExecutionError(address, None, "Instruction has no machine word")
 
@@ -91,13 +100,26 @@ class Interpreter:
         except ValueError as exc:
             raise ExecutionError(address, word, str(exc)) from exc
 
+        is_syscall = decoded.mnemonic == "syscall"
         handler = _HANDLERS.get(decoded.mnemonic)
-        if handler is None and decoded.mnemonic not in CONTROL_MNEMONICS:
+
+        if (
+            handler is None
+            and decoded.mnemonic not in CONTROL_MNEMONICS
+            and not is_syscall
+        ):
             raise ExecutionError(address, word, f"Cannot run '{decoded.mnemonic}'")
 
         before = [self.state.read_reg(n) for n in range(32)]
+
         try:
-            if decoded.mnemonic in CONTROL_MNEMONICS:
+            if is_syscall:
+                execute_syscall(self)
+
+                if not self.halted:
+                    self.state.pc = u32(address + 4)
+
+            elif decoded.mnemonic in CONTROL_MNEMONICS:
                 self.state.pc = execute_control(
                     decoded.mnemonic,
                     decoded.fields,
@@ -105,15 +127,21 @@ class Interpreter:
                     self.program,
                     self.call_stack,
                 )
+
             else:
                 handler(self.state, decoded.fields)
                 self.state.pc = u32(address + 4)
+
         except OverflowError as exc:
             raise ArithmeticOverflowError(address, word) from exc
         except (ValueError, AlignmentError) as exc:
             raise ExecutionError(address, word, str(exc)) from exc
+
         after = [self.state.read_reg(n) for n in range(32)]
-        changed = tuple(n for n in range(32) if before[n] != after[n])
+        changed = tuple(
+            n for n in range(32)
+            if before[n] != after[n]
+        )
 
         return StepResult(
             address=address,
