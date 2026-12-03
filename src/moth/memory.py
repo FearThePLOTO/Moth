@@ -15,7 +15,13 @@ class Memory:
     def __init__(self):
         # Sparse: address -> byte. Unwritten addresses read as 0.
         self.data: dict[int, int] = {}
-        self.version = 0
+        # Latest value per address written since the last take_writes().
+        self._writes: dict[int, int] = {}
+
+    def take_writes(self) -> dict[int, int]:
+        """Return the bytes written since the last call and start a new batch."""
+        writes, self._writes = self._writes, {}
+        return writes
 
     def _check_alignment(self, addr: int, size: int) -> None:
         if addr % size != 0:
@@ -46,8 +52,10 @@ class Memory:
     # Writes mask the value to the width being written.
 
     def write_byte(self, addr: int, value: int) -> None:
-        self.data[u32(addr)] = value & 0xFF
-        self.version += 1
+        address = u32(addr)
+        byte = value & 0xFF
+        self.data[address] = byte
+        self._writes[address] = byte
 
     def write_half(self, addr: int, value: int) -> None:
         self._check_alignment(addr, 2)

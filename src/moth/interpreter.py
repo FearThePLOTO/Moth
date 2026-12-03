@@ -1,6 +1,6 @@
 """Single-cycle interpreter: fetch, decode, execute one instruction."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
@@ -33,6 +33,53 @@ class ArithmeticOverflowError(ExecutionError):
         super().__init__(address, word, "Arithmetic overflow")
 
 
+# Layers to keep before folding them into one copy. Lookups walk at most this many.
+_MEMORY_LAYERS = 8192
+_MISSING = object()
+
+
+class _MemoryView(Mapping[int, int]):
+    """Read-only memory layers, newest writes first. Missing addresses read 0."""
+
+    __slots__ = ("_writes", "_parent")
+
+    def __init__(self, writes: dict[int, int], parent: Mapping[int, int]):
+        self._writes = writes
+        self._parent = parent
+
+    def __getitem__(self, address: int) -> int:
+        view: Mapping[int, int] | None = self
+        while isinstance(view, _MemoryView):
+            value = view._writes.get(address, _MISSING)
+            if value is not _MISSING:
+                return value
+            view = view._parent
+        if view is not None:
+            try:
+                return view[address]
+            except KeyError:
+                pass
+        return 0
+
+    def __iter__(self) -> Iterator[int]:
+        seen: set[int] = set()
+        view: Mapping[int, int] | None = self
+        while isinstance(view, _MemoryView):
+            for address in view._writes:
+                if address not in seen:
+                    seen.add(address)
+                    yield address
+            view = view._parent
+        if view is not None:
+            for address in view:
+                if address not in seen:
+                    seen.add(address)
+                    yield address
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+
 @dataclass(frozen=True)
 class Snapshot:
     regs: tuple[int, ...]
@@ -63,17 +110,26 @@ class Interpreter:
         self.call_stack = []
         self.inputs = list(inputs) if inputs is not None else []
         self._by_address = {i.address: i for i in program.instructions}
-        self._memory_version = None
-        self._memory: Mapping[int, int] = MappingProxyType({})
         for addr, byte in program.data.items():
-            if u32(addr) not in state.memory.data:
+            # Unwritten bytes already read as 0, so skip them to keep memory sparse.
+            if byte and u32(addr) not in state.memory.data:
                 state.memory.write_byte(addr, byte)
+        # Start from the state's current contents, including bytes written before this.
+        self._memory_depth = 0
+        self._memory: Mapping[int, int] = _MemoryView({}, MappingProxyType(dict(state.memory.data)))
+        state.memory.take_writes()
 
     def _snapshot(self, changed: tuple[int, ...], regs: tuple[int, ...]) -> Snapshot:
         s = self.state
-        if s.memory.version != self._memory_version:
-            self._memory_version = s.memory.version
-            self._memory = MappingProxyType(dict(s.memory.data))
+        writes = s.memory.take_writes()
+        if writes:
+            if self._memory_depth >= _MEMORY_LAYERS:
+                # Fold the layers into one copy. Snapshots keep their old layers.
+                self._memory = _MemoryView({}, MappingProxyType(dict(s.memory.data)))
+                self._memory_depth = 0
+            else:
+                self._memory = _MemoryView(writes, self._memory)
+                self._memory_depth += 1
         return Snapshot(
             regs=(0,) + regs[1:],
             pc=s.pc,

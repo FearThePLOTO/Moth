@@ -189,15 +189,20 @@ def test_negative_address_is_masked_to_32_bits():
     ]
 
 
-def test_version_counts_writes_only():
+def test_take_writes_returns_the_latest_byte_per_address():
     memory = Memory()
-    version = memory.version
 
     memory.read_byte(0x10010000)
-    assert memory.version == version
+    assert memory.take_writes() == {}
 
     memory.write_byte(0x10010000, 1)
-    assert memory.version == version + 1
-
+    memory.write_byte(0x10010000, 2)
     memory.write_word(0x10010004, 0x12345678)
-    assert memory.version == version + 5
+    assert memory.take_writes() == {
+        0x10010000: 2,
+        0x10010004: 0x78,
+        0x10010005: 0x56,
+        0x10010006: 0x34,
+        0x10010007: 0x12,
+    }
+    assert memory.take_writes() == {}

@@ -4,6 +4,7 @@ import pytest
 
 from moth.asm import assemble
 from moth.interpreter import ArithmeticOverflowError, ExecutionError, Interpreter
+from moth.memory import BYTE_ORDER
 from moth.state import DATA_START, TEXT_START, State
 
 
@@ -277,6 +278,39 @@ def test_snapshot_contains_memory():
     assert snap.halted is False
 
 
+def test_zero_data_is_not_stored_in_memory():
+    prog = assemble(
+        """
+        .data
+        gap: .space 4096
+        .text
+        addi $t0, $zero, 1
+        """
+    )
+    interp = Interpreter(prog, State())
+
+    assert interp.state.memory.data == {}
+    assert interp.state.memory.read_byte(prog.symbols["gap"] + 4095) == 0
+
+
+def test_snapshot_includes_memory_written_before_the_interpreter():
+    prog = assemble(
+        """
+        .text
+        addi $t0, $zero, 1
+        """
+    )
+    state = State()
+    state.memory.write_word(DATA_START, 0x11223344)
+    state.memory.take_writes()
+
+    interp = Interpreter(prog, state)
+    snap = interp.step().snapshot.memory
+
+    assert snap[DATA_START] == 0x44
+    assert snap[DATA_START + 3] == 0x11
+
+
 def test_snapshot_memory_is_shared_between_steps_without_writes():
     prog = assemble(
         """
@@ -317,6 +351,82 @@ def test_snapshot_memory_is_copied_after_a_write():
     assert after.memory is during.memory
     assert before.memory[address] == 0
     assert during.memory[address] == 7
+
+
+def test_snapshot_memory_iterates_across_layers():
+    prog = assemble(
+        """
+        .data
+        a: .word 1
+        b: .word 2
+        .text
+        addi $t0, $zero, 9
+        la   $t2, a
+        sw   $t0, 0($t2)
+        """
+    )
+    interp = Interpreter(prog, State())
+    steps = [interp.step() for _ in prog.instructions]
+    snap = steps[-1].snapshot.memory
+    a = prog.symbols["a"]
+    b = prog.symbols["b"]
+
+    assert snap[a] == 9
+    assert snap[b] == 2
+    assert dict(snap) == {a: 9, a + 1: 0, a + 2: 0, a + 3: 0, b: 2}
+
+
+def test_snapshot_keeps_old_memory_after_later_writes():
+    prog = assemble(
+        """
+        .data
+        n: .word 0
+        .text
+        addi $t0, $zero, 1
+        la   $t2, n
+        sw   $t0, 0($t2)
+        addi $t0, $zero, 2
+        sw   $t0, 0($t2)
+        """
+    )
+    interp = Interpreter(prog, State())
+    steps = [interp.step() for _ in prog.instructions]
+    address = prog.symbols["n"]
+
+    after_first = next(s for s in steps if s.mnemonic == "sw").snapshot.memory
+    after_second = steps[-1].snapshot.memory
+
+    assert after_first[address] == 1
+    assert after_second[address] == 2
+
+
+def test_snapshot_memory_survives_many_write_layers(monkeypatch):
+    monkeypatch.setattr("moth.interpreter._MEMORY_LAYERS", 16)
+    prog = assemble(
+        """
+        .data
+        n: .word 0
+        .text
+        la   $t2, n
+        loop: addi $t0, $t0, 1
+              sw   $t0, 0($t2)
+              j    loop
+        """
+    )
+    interp = Interpreter(prog, State())
+    address = prog.symbols["n"]
+    first = None
+
+    for _ in range(1 + 40 * 3):
+        step = interp.step()
+        assert step.snapshot.memory[address + 4] == 0
+        if first is None and step.mnemonic == "sw":
+            first = step.snapshot.memory
+
+    assert first[address] == 1
+    last = interp.step().snapshot.memory
+    word = int.from_bytes(bytes(last[address + i] for i in range(4)), BYTE_ORDER)
+    assert word == 40
 
 
 def test_unsupported_instruction_raises_error():
