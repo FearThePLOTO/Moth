@@ -192,6 +192,34 @@ def test_shift_by_register_and_mul():
     assert state.read_reg(11) == 200  # $t3: 40 * 5
 
 
+def test_three_operand_div():
+    program = assemble(
+        """
+        addi $t0, $zero, 20
+        addi $t1, $zero, 3
+        div  $t2, $t0, $t1
+        """
+    )
+    state = State()
+    interp = Interpreter(program, state)
+
+    for _ in range(5):
+        interp.step()
+
+    assert state.read_reg(10) == 6
+
+
+def test_three_operand_div_by_zero_raises():
+    with pytest.raises(ExecutionError, match="Break"):
+        run_asm(
+            """
+            addi $t0, $zero, 1
+            addi $t1, $zero, 0
+            div  $t2, $t0, $t1
+            """
+        )
+
+
 def test_division_truncates_toward_zero():
     state = run_asm(
         """

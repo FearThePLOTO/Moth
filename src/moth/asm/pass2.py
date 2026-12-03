@@ -60,7 +60,7 @@ def label_address(token: str, program: Program, line: int) -> int:
 
 
 def expected_operand_count(mnemonic: str) -> int:
-    if mnemonic == "syscall":
+    if mnemonic in {"syscall", "break"}:
         return 0
     if mnemonic in ONE_R or mnemonic in HILO_R or mnemonic in {"j", "jal"}:
         return 1
@@ -70,9 +70,13 @@ def expected_operand_count(mnemonic: str) -> int:
 
 
 def branch_offset(token: str, address: int, program: Program, line: int) -> int:
-    """Return the signed word offset for a label."""
-    distance = label_address(token, program, line) - (address + 4)
-    offset = distance // 4
+    """Return the signed word offset for a label or a numeric offset."""
+    try:
+        offset = parse_integer(token)
+        distance = offset * 4
+    except ValueError:
+        distance = label_address(token, program, line) - (address + 4)
+        offset = distance // 4
 
     if not -32768 <= offset <= 32767:
         raise ValueError(f"branch target is {abs(distance)} bytes away, the limit is 131068")
@@ -91,7 +95,7 @@ def encode(mnemonic: str, operands: str, address: int, program: Program, line: i
         raise ValueError(f"expected {expected} operands for {mnemonic}, got {len(ops)}")
 
     if row.fmt == "R":
-        if mnemonic == "syscall":
+        if mnemonic in {"syscall", "break"}:
             return r_type(row.opcode, 0, 0, 0, 0, row.funct)
         if mnemonic in ONE_R:
             return r_type(row.opcode, register(ops[0], line), 0, 0, 0, row.funct)

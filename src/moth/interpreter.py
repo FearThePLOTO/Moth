@@ -249,6 +249,10 @@ def _mul(state: State, f: dict[str, int]) -> None:
     state.write_reg(f["rd"], state.lo)
 
 
+def _break(state: State, f: dict[str, int]) -> None:
+    raise ValueError("Break instruction")
+
+
 def _div(state: State, f: dict[str, int]) -> None:
     a = _signed(state.read_reg(f["rs"]))
     b = _signed(state.read_reg(f["rt"]))
@@ -320,6 +324,7 @@ _HANDLERS: dict = {
     "mult": _mult,
     "mul": _mul,
     "div": _div,
+    "break": _break,
     "mfhi": lambda s, f: s.write_reg(f["rd"], s.hi),
     "mflo": lambda s, f: s.write_reg(f["rd"], s.lo),
     # Loads

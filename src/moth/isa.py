@@ -22,6 +22,7 @@ TABLE = [
     Instr("sllv", "R", 0x00, 0x04),
     Instr("jr", "R", 0x00, 0x08),
     Instr("syscall", "R", 0x00, 0x0C),
+    Instr("break", "R", 0x00, 0x0D),
     Instr("mfhi", "R", 0x00, 0x10),
     Instr("mflo", "R", 0x00, 0x12),
     Instr("mult", "R", 0x00, 0x18),
