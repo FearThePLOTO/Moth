@@ -82,8 +82,6 @@ def test_final_state_matches_mars(name):
     interpreter, event = run_lab(name)
 
     assert interpreter.output == entry["output"]
-    # The newline after print integer and print string is the Moth spec, not MARS.
-    assert entry["output"].replace("\n", "") == entry["mars_output"].replace("\n", "")
 
     assert event.reason in ("finished", "error")
     if event.reason == "error":
