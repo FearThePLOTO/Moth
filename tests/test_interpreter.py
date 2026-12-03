@@ -429,12 +429,12 @@ def test_snapshot_memory_survives_many_write_layers(monkeypatch):
     assert word == 40
 
 
-def test_unsupported_instruction_raises_error():
-    # Syscalls live in syscalls.py and must fail here
+def test_unknown_syscall_raises_error():
     with pytest.raises(ExecutionError) as exc_info:
         run_asm("syscall")
     assert f"0x{TEXT_START:08X}" in str(exc_info.value)
     assert "0x0000000C" in str(exc_info.value)
+    assert "Unsupported syscall service: 0" in str(exc_info.value)
 
 
 def test_step_past_end_raises_error():
