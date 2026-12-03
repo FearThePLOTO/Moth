@@ -34,12 +34,60 @@ def _print_string(interpreter) -> None:
     interpreter.output += "".join(characters) + "\n"
 
 
-def _read_integer(interpreter) -> None:  # Read the next integer input and store it in $v0
-    if not interpreter.inputs:
-        raise ValueError("No more integer inputs available")
+def _print_char(interpreter) -> None:  # Print the low byte stored in $a0
+    value = interpreter.state.read_reg(4)
+    interpreter.output += bytes([value & 0xFF]).decode("latin-1")
 
-    value = interpreter.inputs.pop(0)
-    interpreter.state.write_reg(2, value)
+
+def _next_input(interpreter):  # Return the next preloaded integer or string
+    if not interpreter.inputs:
+        raise ValueError("No more input available")
+
+    return interpreter.inputs.pop(0)
+
+
+def _read_integer(interpreter) -> None:  # Read the next integer input and store it in $v0
+    value = _next_input(interpreter)
+    interpreter.state.write_reg(2, int(value) if isinstance(value, str) else value)
+
+
+def _read_char(interpreter) -> None:  # Read the next character input and store it in $v0
+    while True:
+        value = _next_input(interpreter)
+        if not isinstance(value, str) or value:
+            break
+
+    if isinstance(value, str):
+        if len(value) > 1:
+            interpreter.inputs.insert(0, value[1:])
+        value = ord(value[0])
+
+    interpreter.state.write_reg(2, value & 0xFF)
+
+
+def _read_string(interpreter) -> None:
+    """Read a line into the buffer at $a0, up to $a1 bytes including the null."""
+    address = interpreter.state.read_reg(4)
+    max_length = interpreter.state.read_reg(5)
+
+    if max_length == 0:
+        return
+
+    value = _next_input(interpreter)
+    text = value if isinstance(value, str) else str(value)
+    line, newline, tail = text.encode("latin-1").partition(b"\n")
+    limit = max_length - 1
+
+    data = line[:limit]
+    if newline and len(line) < limit:
+        data += b"\n"
+
+    for offset, byte in enumerate(data):
+        interpreter.state.memory.write_byte(address + offset, byte)
+    interpreter.state.memory.write_byte(address + len(data), 0)
+
+    if tail:
+        interpreter.inputs.insert(0, tail.decode("latin-1"))
 
 
 def _exit(interpreter) -> None:  # Halt execution without changing the program counter
@@ -50,7 +98,11 @@ SYSCALLS = {
     1: _print_integer,
     4: _print_string,
     5: _read_integer,
+    8: _read_string,
     10: _exit,
+    11: _print_char,
+    12: _read_char,
+    17: _exit,
 }
 
 
