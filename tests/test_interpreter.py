@@ -277,6 +277,48 @@ def test_snapshot_contains_memory():
     assert snap.halted is False
 
 
+def test_snapshot_memory_is_shared_between_steps_without_writes():
+    prog = assemble(
+        """
+        addi $t0, $zero, 7
+        addi $t1, $zero, 8
+        """
+    )
+    interp = Interpreter(prog, State())
+
+    first = interp.step().snapshot
+    second = interp.step().snapshot
+
+    assert first.memory is second.memory
+
+
+def test_snapshot_memory_is_copied_after_a_write():
+    prog = assemble(
+        """
+        .data
+        n: .word 0
+        .text
+        addi $t0, $zero, 7
+        la   $t2, n
+        sw   $t0, 0($t2)
+        addi $t1, $zero, 9
+        """
+    )
+    interp = Interpreter(prog, State())
+    steps = [interp.step() for _ in prog.instructions]
+
+    store = next(i for i, step in enumerate(steps) if step.mnemonic == "sw")
+    address = prog.symbols["n"]
+    before = steps[store - 1].snapshot
+    during = steps[store].snapshot
+    after = steps[store + 1].snapshot
+
+    assert during.memory is not before.memory
+    assert after.memory is during.memory
+    assert before.memory[address] == 0
+    assert during.memory[address] == 7
+
+
 def test_unsupported_instruction_raises_error():
     # Syscalls live in syscalls.py and must fail here
     with pytest.raises(ExecutionError) as exc_info:

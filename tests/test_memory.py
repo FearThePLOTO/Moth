@@ -1,5 +1,5 @@
 # TO RUN: python -m pytest tests/test_memory.py -v
-# Expected: 20 passed
+# Expected: 21 passed
 #
 # Note: test_little_endian_byte_order assumes BYTE_ORDER = "little".
 # If BYTE_ORDER is changed to "big", only that test is expected to fail.
@@ -187,3 +187,17 @@ def test_negative_address_is_masked_to_32_bits():
         0xFFFFFFFE,
         0xFFFFFFFF,
     ]
+
+
+def test_version_counts_writes_only():
+    memory = Memory()
+    version = memory.version
+
+    memory.read_byte(0x10010000)
+    assert memory.version == version
+
+    memory.write_byte(0x10010000, 1)
+    assert memory.version == version + 1
+
+    memory.write_word(0x10010004, 0x12345678)
+    assert memory.version == version + 5

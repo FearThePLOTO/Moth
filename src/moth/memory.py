@@ -15,6 +15,7 @@ class Memory:
     def __init__(self):
         # Sparse: address -> byte. Unwritten addresses read as 0.
         self.data: dict[int, int] = {}
+        self.version = 0
 
     def _check_alignment(self, addr: int, size: int) -> None:
         if addr % size != 0:
@@ -46,6 +47,7 @@ class Memory:
 
     def write_byte(self, addr: int, value: int) -> None:
         self.data[u32(addr)] = value & 0xFF
+        self.version += 1
 
     def write_half(self, addr: int, value: int) -> None:
         self._check_alignment(addr, 2)

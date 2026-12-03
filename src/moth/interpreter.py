@@ -1,6 +1,8 @@
 """Single-cycle interpreter: fetch, decode, execute one instruction."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 
 from moth.bits import u32
 from moth.decode import decode
@@ -37,7 +39,7 @@ class Snapshot:
     pc: int
     hi: int
     lo: int
-    memory: dict[int, int] = field(default_factory=dict)
+    memory: Mapping[int, int] = field(default_factory=dict)
     changed_regs: tuple[int, ...] = ()
     output: str = ""
     halted: bool = False
@@ -61,18 +63,23 @@ class Interpreter:
         self.call_stack = []
         self.inputs = list(inputs) if inputs is not None else []
         self._by_address = {i.address: i for i in program.instructions}
+        self._memory_version = None
+        self._memory: Mapping[int, int] = MappingProxyType({})
         for addr, byte in program.data.items():
             if u32(addr) not in state.memory.data:
                 state.memory.write_byte(addr, byte)
 
-    def _snapshot(self, changed: tuple[int, ...]) -> Snapshot:
+    def _snapshot(self, changed: tuple[int, ...], regs: tuple[int, ...]) -> Snapshot:
         s = self.state
+        if s.memory.version != self._memory_version:
+            self._memory_version = s.memory.version
+            self._memory = MappingProxyType(dict(s.memory.data))
         return Snapshot(
-            regs=tuple(s.read_reg(n) for n in range(32)),
+            regs=(0,) + regs[1:],
             pc=s.pc,
             hi=s.hi,
             lo=s.lo,
-            memory=dict(s.memory.data),
+            memory=self._memory,
             changed_regs=changed,
             output=self.output,
             halted=self.halted,
@@ -104,7 +111,7 @@ class Interpreter:
         if handler is None and decoded.mnemonic not in CONTROL_MNEMONICS and not is_syscall:
             raise ExecutionError(address, word, f"Cannot run '{decoded.mnemonic}'")
 
-        before = [self.state.read_reg(n) for n in range(32)]
+        before = tuple(self.state._regs)
 
         try:
             if is_syscall:
@@ -131,7 +138,7 @@ class Interpreter:
         except (ValueError, AlignmentError) as exc:
             raise ExecutionError(address, word, str(exc)) from exc
 
-        after = [self.state.read_reg(n) for n in range(32)]
+        after = tuple(self.state._regs)
         changed = tuple(n for n in range(32) if before[n] != after[n])
 
         return StepResult(
@@ -139,7 +146,7 @@ class Interpreter:
             word=word,
             fields=decoded.fields,
             mnemonic=decoded.mnemonic,
-            snapshot=self._snapshot(changed),
+            snapshot=self._snapshot(changed, after),
         )
 
 
