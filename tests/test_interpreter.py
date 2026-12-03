@@ -277,6 +277,36 @@ def test_snapshot_contains_memory():
     assert snap.halted is False
 
 
+def test_snapshot_reuses_memory_until_a_store():
+    prog = assemble(
+        """
+        .data
+        n: .word 0
+        .text
+        addi $t0, $zero, 7
+        addi $t1, $zero, 8
+        la   $t2, n
+        sw   $t0, 0($t2)
+        addi $t1, $zero, 9
+        """
+    )
+    interp = Interpreter(prog, State())
+    steps = [interp.step() for _ in prog.instructions]
+
+    assert steps[0].snapshot.memory is steps[1].snapshot.memory
+
+    store = next(i for i, step in enumerate(steps) if step.mnemonic == "sw")
+    address = prog.symbols["n"]
+    before = steps[store - 1].snapshot
+    during = steps[store].snapshot
+    after = steps[store + 1].snapshot
+
+    assert during.memory is not before.memory
+    assert after.memory is during.memory
+    assert before.memory[address] == 0
+    assert during.memory[address] == 7
+
+
 def test_unsupported_instruction_raises_error():
     # Syscalls live in syscalls.py and must fail here
     with pytest.raises(ExecutionError) as exc_info:
