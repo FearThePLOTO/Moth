@@ -12,7 +12,7 @@ def _to_signed_32(value: int) -> int:  # Interpret a 32-bit unsigned value as a 
 def _print_integer(interpreter) -> None:  # Print the signed integer stored in $a0
     value = interpreter.state.read_reg(4)
     signed_value = _to_signed_32(value)
-    interpreter.output += str(signed_value) + "\n"
+    interpreter.output += str(signed_value)
 
 
 def _print_string(interpreter) -> None:
@@ -31,7 +31,7 @@ def _print_string(interpreter) -> None:
         characters.append(bytes([byte]).decode("latin-1"))
         address += 1
 
-    interpreter.output += "".join(characters) + "\n"
+    interpreter.output += "".join(characters)
 
 
 def _print_char(interpreter) -> None:  # Print the low byte stored in $a0

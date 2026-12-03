@@ -29,7 +29,7 @@
         "inputs": [
           -5
         ],
-        "output": "Enter an integer: \nNegative!!\n\n",
+        "output": "Enter an integer: Negative!!\n",
         "mars_output": "Enter an integer: Negative!!\n",
         "registers": {
           "$zero": "0x00000000",
@@ -185,7 +185,7 @@
       ],
       "run": {
         "inputs": [],
-        "output": "Test fact(0)\n\n\tExcepected =\t\n1\n\n\n\tResult =\t\t\n1\n\n\nTest case passed!!\n\n\nTest fact(1)\n\n\tExcepected =\t\n1\n\n\n\tResult =\t\t\n1\n\n\nTest case passed!!\n\n\nTest fact(2)\n\n\tExcepected =\t\n2\n\n\n\tResult =\t\t\n2\n\n\nTest case passed!!\n\n\nTest fact(3)\n\n\tExcepected =\t\n6\n\n\n\tResult =\t\t\n6\n\n\nTest case passed!!\n\n\nTest fact(4)\n\n\tExcepected =\t\n24\n\n\n\tResult =\t\t\n24\n\n\nTest case passed!!\n\n\nTest fact(5)\n\n\tExcepected =\t\n120\n\n\n\tResult =\t\t\n120\n\n\nTest case passed!!\n\n\nTest fact(6)\n\n\tExcepected =\t\n720\n\n\n\tResult =\t\t\n720\n\n\nTest case passed!!\n\n\n",
+        "output": "Test fact(0)\n\tExcepected =\t1\n\tResult =\t\t1\nTest case passed!!\n\nTest fact(1)\n\tExcepected =\t1\n\tResult =\t\t1\nTest case passed!!\n\nTest fact(2)\n\tExcepected =\t2\n\tResult =\t\t2\nTest case passed!!\n\nTest fact(3)\n\tExcepected =\t6\n\tResult =\t\t6\nTest case passed!!\n\nTest fact(4)\n\tExcepected =\t24\n\tResult =\t\t24\nTest case passed!!\n\nTest fact(5)\n\tExcepected =\t120\n\tResult =\t\t120\nTest case passed!!\n\nTest fact(6)\n\tExcepected =\t720\n\tResult =\t\t720\nTest case passed!!\n\n",
         "mars_output": "Test fact(0)\n\tExcepected =\t1\n\tResult =\t\t1\nTest case passed!!\n\nTest fact(1)\n\tExcepected =\t1\n\tResult =\t\t1\nTest case passed!!\n\nTest fact(2)\n\tExcepected =\t2\n\tResult =\t\t2\nTest case passed!!\n\nTest fact(3)\n\tExcepected =\t6\n\tResult =\t\t6\nTest case passed!!\n\nTest fact(4)\n\tExcepected =\t24\n\tResult =\t\t24\nTest case passed!!\n\nTest fact(5)\n\tExcepected =\t120\n\tResult =\t\t120\nTest case passed!!\n\nTest fact(6)\n\tExcepected =\t720\n\tResult =\t\t720\nTest case passed!!\n\n",
         "registers": {
           "$zero": "0x00000000",
@@ -378,7 +378,7 @@
       ],
       "run": {
         "inputs": [],
-        "output": "Test fact(0)\n\n\tExcepected =\t\n1\n\n\n\tResult =\t\t\n1\n\n\nTest case passed!!\n\n\nTest fact(1)\n\n\tExcepected =\t\n1\n\n\n\tResult =\t\t\n1\n\n\nTest case passed!!\n\n\nTest fact(2)\n\n\tExcepected =\t\n2\n\n\n\tResult =\t\t\n2\n\n\nTest case passed!!\n\n\nTest fact(3)\n\n\tExcepected =\t\n6\n\n\n\tResult =\t\t\n6\n\n\nTest case passed!!\n\n\nTest fact(4)\n\n\tExcepected =\t\n24\n\n\n\tResult =\t\t\n24\n\n\nTest case passed!!\n\n\nTest fact(5)\n\n\tExcepected =\t\n120\n\n\n\tResult =\t\t\n120\n\n\nTest case passed!!\n\n\nTest fact(6)\n\n\tExcepected =\t\n720\n\n\n\tResult =\t\t\n720\n\n\nTest case passed!!\n\n\n",
+        "output": "Test fact(0)\n\tExcepected =\t1\n\tResult =\t\t1\nTest case passed!!\n\nTest fact(1)\n\tExcepected =\t1\n\tResult =\t\t1\nTest case passed!!\n\nTest fact(2)\n\tExcepected =\t2\n\tResult =\t\t2\nTest case passed!!\n\nTest fact(3)\n\tExcepected =\t6\n\tResult =\t\t6\nTest case passed!!\n\nTest fact(4)\n\tExcepected =\t24\n\tResult =\t\t24\nTest case passed!!\n\nTest fact(5)\n\tExcepected =\t120\n\tResult =\t\t120\nTest case passed!!\n\nTest fact(6)\n\tExcepected =\t720\n\tResult =\t\t720\nTest case passed!!\n\n",
         "mars_output": "Test fact(0)\n\tExcepected =\t1\n\tResult =\t\t1\nTest case passed!!\n\nTest fact(1)\n\tExcepected =\t1\n\tResult =\t\t1\nTest case passed!!\n\nTest fact(2)\n\tExcepected =\t2\n\tResult =\t\t2\nTest case passed!!\n\nTest fact(3)\n\tExcepected =\t6\n\tResult =\t\t6\nTest case passed!!\n\nTest fact(4)\n\tExcepected =\t24\n\tResult =\t\t24\nTest case passed!!\n\nTest fact(5)\n\tExcepected =\t120\n\tResult =\t\t120\nTest case passed!!\n\nTest fact(6)\n\tExcepected =\t720\n\tResult =\t\t720\nTest case passed!!\n\n",
         "registers": {
           "$zero": "0x00000000",
@@ -494,7 +494,7 @@
       ],
       "run": {
         "inputs": [],
-        "output": "60\n",
+        "output": "60",
         "mars_output": "60",
         "registers": {
           "$zero": "0x00000000",
@@ -567,7 +567,7 @@
       ],
       "run": {
         "inputs": [],
-        "output": "0\n0\n0\n0\n1\n1\n0\n0\n",
+        "output": "00001100",
         "mars_output": "00001100",
         "registers": {
           "$zero": "0x00000000",
@@ -673,7 +673,7 @@
           40,
           50
         ],
-        "output": "Enter 5 elements: \n\nThe average of 5 elements is: \n\n30\n\n\n",
+        "output": "Enter 5 elements: \nThe average of 5 elements is: \n30\n",
         "mars_output": "Enter 5 elements: \nThe average of 5 elements is: \n30\n",
         "registers": {
           "$zero": "0x00000000",
@@ -757,7 +757,7 @@
       ],
       "run": {
         "inputs": [],
-        "output": "name : PLOTO\n\n\ncode : i mean who gaf\n\n\ncourse : CSE321-computer-organization\n",
+        "output": "name : PLOTO\ncode : i mean who gaf\ncourse : CSE321-computer-organization",
         "mars_output": "name : PLOTO\ncode : i mean who gaf\ncourse : CSE321-computer-organization",
         "registers": {
           "$zero": "0x00000000",
@@ -853,7 +853,7 @@
           7,
           5
         ],
-        "output": "Enter the first integer: \nEnter the second integer: \nresult : \n12\n\n\n",
+        "output": "Enter the first integer: Enter the second integer: result : 12\n",
         "mars_output": "Enter the first integer: Enter the second integer: result : 12\n",
         "registers": {
           "$zero": "0x00000000",
@@ -944,7 +944,7 @@
         "inputs": [
           -3
         ],
-        "output": "Enter an integer: \nNegative\n\n\n",
+        "output": "Enter an integer: Negative\n",
         "mars_output": "Enter an integer: Negative\n",
         "registers": {
           "$zero": "0x00000000",
@@ -1028,7 +1028,7 @@
           7,
           5
         ],
-        "output": "Enter first number:  \nEnter second number: \nThe result is: \n12\n",
+        "output": "Enter first number:  Enter second number: The result is: 12",
         "mars_output": "Enter first number:  Enter second number: The result is: 12",
         "registers": {
           "$zero": "0x00000000",
@@ -1173,7 +1173,7 @@
       ],
       "run": {
         "inputs": [],
-        "output": "The array elements are: \n\n1\n\n\n2\n\n\n3\n\n\n4\n\n\n5\n\n\n",
+        "output": "The array elements are: \n1\n2\n3\n4\n5\n",
         "mars_output": "The array elements are: \n1\n2\n3\n4\n5\n",
         "registers": {
           "$zero": "0x00000000",
@@ -1272,7 +1272,7 @@
           40,
           50
         ],
-        "output": "Enter 5 elements: \n\nThe array elements are: \n\n10\n\n\n20\n\n\n30\n\n\n40\n\n\n50\n\n\n",
+        "output": "Enter 5 elements: \nThe array elements are: \n10\n20\n30\n40\n50\n",
         "mars_output": "Enter 5 elements: \nThe array elements are: \n10\n20\n30\n40\n50\n",
         "registers": {
           "$zero": "0x00000000",
@@ -1361,7 +1361,7 @@
       ],
       "run": {
         "inputs": [],
-        "output": "1\n1\n0\n0\n",
+        "output": "1100",
         "mars_output": "1100",
         "registers": {
           "$zero": "0x00000000",
@@ -1429,7 +1429,7 @@
       ],
       "run": {
         "inputs": [],
-        "output": "1\n\n\n2\n\n\n3\n\n\n4\n\n\n5\n\n\n6\n\n\n7\n\n\n8\n\n\n9\n\n\n10\n\n\n",
+        "output": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n",
         "mars_output": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n",
         "registers": {
           "$zero": "0x00000000",
@@ -1504,7 +1504,7 @@
           3,
           0
         ],
-        "output": "Enter a number (or zero to terminate): \nEnter a number (or zero to terminate): \nEnter a number (or zero to terminate): \nThe sum = \n8\n\n\n",
+        "output": "Enter a number (or zero to terminate): Enter a number (or zero to terminate): Enter a number (or zero to terminate): The sum = 8\n",
         "mars_output": "Enter a number (or zero to terminate): Enter a number (or zero to terminate): Enter a number (or zero to terminate): The sum = 8\n",
         "registers": {
           "$zero": "0x00000000",
@@ -1593,7 +1593,7 @@
         "inputs": [
           5
         ],
-        "output": "Enter the number of values(n): \nThe sum = \n15\n\n\n",
+        "output": "Enter the number of values(n): The sum = 15\n",
         "mars_output": "Enter the number of values(n): The sum = 15\n",
         "registers": {
           "$zero": "0x00000000",

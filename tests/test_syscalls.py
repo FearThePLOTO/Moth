@@ -23,7 +23,7 @@ def test_print_negative_integer():
     result = interpreter.step()
 
     assert result.mnemonic == "syscall"
-    assert result.snapshot.output == "-42\n"
+    assert result.snapshot.output == "-42"
 
 
 def test_print_string():
@@ -44,7 +44,7 @@ def test_print_string():
         result = interpreter.step()
 
     assert result.mnemonic == "syscall"
-    assert result.snapshot.output == "Hello, MIPS!\n"
+    assert result.snapshot.output == "Hello, MIPS!"
 
 
 def test_read_integer_twice():
