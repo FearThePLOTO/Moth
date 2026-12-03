@@ -277,14 +277,28 @@ def test_snapshot_contains_memory():
     assert snap.halted is False
 
 
-def test_snapshot_reuses_memory_until_a_store():
+def test_snapshot_memory_is_shared_between_steps_without_writes():
+    prog = assemble(
+        """
+        addi $t0, $zero, 7
+        addi $t1, $zero, 8
+        """
+    )
+    interp = Interpreter(prog, State())
+
+    first = interp.step().snapshot
+    second = interp.step().snapshot
+
+    assert first.memory is second.memory
+
+
+def test_snapshot_memory_is_copied_after_a_write():
     prog = assemble(
         """
         .data
         n: .word 0
         .text
         addi $t0, $zero, 7
-        addi $t1, $zero, 8
         la   $t2, n
         sw   $t0, 0($t2)
         addi $t1, $zero, 9
@@ -292,8 +306,6 @@ def test_snapshot_reuses_memory_until_a_store():
     )
     interp = Interpreter(prog, State())
     steps = [interp.step() for _ in prog.instructions]
-
-    assert steps[0].snapshot.memory is steps[1].snapshot.memory
 
     store = next(i for i, step in enumerate(steps) if step.mnemonic == "sw")
     address = prog.symbols["n"]
