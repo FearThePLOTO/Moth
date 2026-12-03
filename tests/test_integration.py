@@ -112,6 +112,15 @@ def test_final_state_matches_mars(name):
         if value and DATA_START <= address < DATA_START + 0x1000:
             assert (address - DATA_START) // 4 in expected_offsets
 
+    for offset, want in entry["stack"].items():
+        address = INITIAL_SP + int(offset)
+        assert memory.read_word(address) == int(want, 16), f"stack word {offset}"
+
+    expected_stack = {int(offset) for offset in entry["stack"]}
+    for offset in range(-60, 0, 4):
+        if memory.read_word(INITIAL_SP + offset):
+            assert offset in expected_stack
+
 
 def test_breakpoint_stops_at_line_address():
     debugger = build("p3-whileLoop")
