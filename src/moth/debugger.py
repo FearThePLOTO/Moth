@@ -27,6 +27,7 @@ class Debugger:
         self._by_address = {i.address: i for i in self.program.instructions}
         self._end = max(self._by_address, default=TEXT_START - 4) + 4
         self._moved = False
+        self._inputs = list(interpreter.inputs)
 
     @property
     def state(self) -> State:
@@ -126,7 +127,7 @@ class Debugger:
         return self._run(max_steps, None)
 
     def reset(self) -> None:
-        self.interpreter = Interpreter(self.program, State())
+        self.interpreter = Interpreter(self.program, State(), inputs=self._inputs)
         self.breakpoints.clear()
         self._temporary.clear()
         self._moved = False

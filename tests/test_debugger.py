@@ -228,6 +228,27 @@ def test_reset_after_finish_can_run_again():
     assert reg(debugger, "$t0") == 15
 
 
+def test_reset_keeps_the_input_list():
+    program = assemble(
+        """
+        addi $v0, $zero, 5
+        syscall
+        move $t0, $v0
+        addi $v0, $zero, 10
+        syscall
+        """
+    )
+    assert program.errors == []
+
+    debugger = Debugger(Interpreter(program, State(), inputs=[7]))
+    assert debugger.run().reason == "finished"
+    assert reg(debugger, "$t0") == 7
+
+    debugger.reset()
+    assert debugger.run().reason == "finished"
+    assert reg(debugger, "$t0") == 7
+
+
 def test_step_after_finish_reports_finished():
     debugger = build("loop.asm")
     debugger.run()
