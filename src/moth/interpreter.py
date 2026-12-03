@@ -244,6 +244,11 @@ def _mult(state: State, f: dict[str, int]) -> None:
     state.hi = u32(prod >> 32)
 
 
+def _mul(state: State, f: dict[str, int]) -> None:
+    _mult(state, f)
+    state.write_reg(f["rd"], state.lo)
+
+
 def _div(state: State, f: dict[str, int]) -> None:
     a = _signed(state.read_reg(f["rs"]))
     b = _signed(state.read_reg(f["rt"]))
@@ -308,10 +313,12 @@ _HANDLERS: dict = {
     "sll": lambda s, f: s.write_reg(f["rd"], s.read_reg(f["rt"]) << f["shamt"]),
     "srl": lambda s, f: s.write_reg(f["rd"], s.read_reg(f["rt"]) >> f["shamt"]),
     "sra": lambda s, f: s.write_reg(f["rd"], _signed(s.read_reg(f["rt"])) >> f["shamt"]),
+    "sllv": lambda s, f: s.write_reg(f["rd"], s.read_reg(f["rt"]) << (s.read_reg(f["rs"]) & 31)),
     # Upper immediate
     "lui": _i_op(lambda a, imm: (imm & 0xFFFF) << 16),
     # Multiply / Divide & HI / LO
     "mult": _mult,
+    "mul": _mul,
     "div": _div,
     "mfhi": lambda s, f: s.write_reg(f["rd"], s.hi),
     "mflo": lambda s, f: s.write_reg(f["rd"], s.lo),

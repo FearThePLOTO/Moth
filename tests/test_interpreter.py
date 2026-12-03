@@ -178,6 +178,20 @@ def test_multiply_and_divide():
         )
 
 
+def test_shift_by_register_and_mul():
+    state = run_asm(
+        """
+        addi $t0, $zero, 5
+        addi $t1, $zero, 3
+        sllv $t2, $t0, $t1
+        mul  $t3, $t2, $t0
+        """
+    )
+
+    assert state.read_reg(10) == 40  # $t2: 5 << 3
+    assert state.read_reg(11) == 200  # $t3: 40 * 5
+
+
 def test_division_truncates_toward_zero():
     state = run_asm(
         """

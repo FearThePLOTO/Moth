@@ -18,8 +18,8 @@ class Decoded:
 def decode(word: int) -> Decoded:
     opcode = field(word, 31, 26)
 
-    # R-type: opcode is 0, so look up the row by funct
-    if opcode == 0:
+    # R-type: SPECIAL is opcode 0, SPECIAL2 is 0x1C
+    if opcode in (0x00, 0x1C):
         funct = field(word, 5, 0)
         instruction = BY_R.get((opcode, funct))
 

@@ -13,7 +13,7 @@ from moth.state import State
 RA = REGISTER_NAME_TO_NUMBER["$ra"]
 SP = REGISTER_NAME_TO_NUMBER["$sp"]
 
-CONTROL_MNEMONICS = frozenset({"beq", "bne", "j", "jal", "jr"})
+CONTROL_MNEMONICS = frozenset({"beq", "bne", "bltz", "j", "jal", "jr"})
 
 
 class CallFrame(NamedTuple):
@@ -27,6 +27,8 @@ def branch_taken(mnemonic: str, rs_value: int, rt_value: int) -> bool:
         return rs_value == rt_value
     if mnemonic == "bne":
         return rs_value != rt_value
+    if mnemonic == "bltz":
+        return bool(rs_value & 0x80000000)
     raise ValueError(f"Not a branch: {mnemonic}")
 
 
@@ -69,9 +71,9 @@ def execute_control(
     # state.pc is the address of this instruction. Returns the next PC.
     pc = state.pc
 
-    if mnemonic in ("beq", "bne"):
+    if mnemonic in ("beq", "bne", "bltz"):
         rs_value = state.read_reg(fields["rs"])
-        rt_value = state.read_reg(fields["rt"])
+        rt_value = 0 if mnemonic == "bltz" else state.read_reg(fields["rt"])
         if branch_taken(mnemonic, rs_value, rt_value):
             return branch_target(pc, fields["imm"])
         return u32(pc + 4)

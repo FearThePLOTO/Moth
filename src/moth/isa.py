@@ -19,12 +19,14 @@ TABLE = [
     Instr("sll", "R", 0x00, 0x00),
     Instr("srl", "R", 0x00, 0x02),
     Instr("sra", "R", 0x00, 0x03),
+    Instr("sllv", "R", 0x00, 0x04),
     Instr("jr", "R", 0x00, 0x08),
     Instr("syscall", "R", 0x00, 0x0C),
     Instr("mfhi", "R", 0x00, 0x10),
     Instr("mflo", "R", 0x00, 0x12),
     Instr("mult", "R", 0x00, 0x18),
     Instr("div", "R", 0x00, 0x1A),
+    Instr("mul", "R", 0x1C, 0x02),
     Instr("add", "R", 0x00, 0x20),
     Instr("addu", "R", 0x00, 0x21),
     Instr("sub", "R", 0x00, 0x22),
@@ -36,6 +38,7 @@ TABLE = [
     Instr("slt", "R", 0x00, 0x2A),
     Instr("sltu", "R", 0x00, 0x2B),
     # I-type: no funct
+    Instr("bltz", "I", 0x01),  # REGIMM, rt selects the test; Moth only has rt=0
     Instr("beq", "I", 0x04),
     Instr("bne", "I", 0x05),
     Instr("addi", "I", 0x08),
