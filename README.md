@@ -4,7 +4,7 @@
 
 Moth is a MIPS assembler and step debugger. It turns MIPS source into machine words and keeps the source line, address, and bit fields in one place.
 
-The assembler is complete for the lab instruction set. The interpreter and step debugger are in progress.
+The assembler is complete for the lab instruction set. The interpreter and step debugger run from the command line or the optional Qt UI.
 
 <br clear="left">
 
@@ -32,7 +32,39 @@ python -m pip install -e ".[ui]"
 
 # Usage
 
-Start the app:
+Assemble a file and see the machine word behind each instruction:
+
+```sh
+moth asm program.asm
+```
+
+Run it. `--input` preloads values for read syscalls, in order:
+
+```sh
+moth run program.asm --input 5 --input 7
+```
+
+Step through it:
+
+```sh
+moth debug program.asm
+```
+
+Inside the debugger:
+
+| Command | What it does |
+| --- | --- |
+| `s [n]` | Step n instructions, one by default |
+| `n` | Step over the current `jal` |
+| `r` | Run to a breakpoint, the end, or an error |
+| `b TARGET` | Break at a line, label, or `0x` address |
+| `d TARGET` | Delete a breakpoint |
+| `p REG` | Print a register |
+| `m ADDR [N]` | Print N memory words |
+| `q` | Quit |
+| `h` | Help |
+
+Start the Qt UI:
 
 ```sh
 python -m moth.ui
