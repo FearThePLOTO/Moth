@@ -178,6 +178,48 @@ def test_multiply_and_divide():
         )
 
 
+def test_shift_by_register_and_mul():
+    state = run_asm(
+        """
+        addi $t0, $zero, 5
+        addi $t1, $zero, 3
+        sllv $t2, $t0, $t1
+        mul  $t3, $t2, $t0
+        """
+    )
+
+    assert state.read_reg(10) == 40  # $t2: 5 << 3
+    assert state.read_reg(11) == 200  # $t3: 40 * 5
+
+
+def test_three_operand_div():
+    program = assemble(
+        """
+        addi $t0, $zero, 20
+        addi $t1, $zero, 3
+        div  $t2, $t0, $t1
+        """
+    )
+    state = State()
+    interp = Interpreter(program, state)
+
+    for _ in range(5):
+        interp.step()
+
+    assert state.read_reg(10) == 6
+
+
+def test_three_operand_div_by_zero_raises():
+    with pytest.raises(ExecutionError, match="Break"):
+        run_asm(
+            """
+            addi $t0, $zero, 1
+            addi $t1, $zero, 0
+            div  $t2, $t0, $t1
+            """
+        )
+
+
 def test_division_truncates_toward_zero():
     state = run_asm(
         """
@@ -429,12 +471,12 @@ def test_snapshot_memory_survives_many_write_layers(monkeypatch):
     assert word == 40
 
 
-def test_unsupported_instruction_raises_error():
-    # Syscalls live in syscalls.py and must fail here
+def test_unknown_syscall_raises_error():
     with pytest.raises(ExecutionError) as exc_info:
         run_asm("syscall")
     assert f"0x{TEXT_START:08X}" in str(exc_info.value)
     assert "0x0000000C" in str(exc_info.value)
+    assert "Unsupported syscall service: 0" in str(exc_info.value)
 
 
 def test_step_past_end_raises_error():

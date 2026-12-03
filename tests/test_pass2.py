@@ -75,6 +75,38 @@ def test_mfhi_and_mflo_use_rd():
     ]
 
 
+def test_bltz_sllv_and_mul_match_mars():
+    program = assemble(
+        "        .text\n"
+        "        bltz $t0, skip\n"
+        "        sllv $t2, $t2, $t1\n"
+        "        mul  $t0, $t1, $t2\n"
+        "skip:\n"
+        "        nop\n"
+    )
+
+    assert program.errors == []
+    assert [instruction.word for instruction in program.instructions] == [
+        0x05000002,
+        0x012A5004,
+        0x712A4002,
+        0x00000000,
+    ]
+
+
+def test_break_and_three_operand_div_match_mars():
+    program = assemble("        .text\n        break\n        div  $t3, $t0, $t1\n")
+
+    assert program.errors == []
+    assert [instruction.word for instruction in program.instructions] == [
+        0x0000000D,
+        0x15200001,
+        0x0000000D,
+        0x0109001A,
+        0x00005812,
+    ]
+
+
 def test_signed_hex_immediates_match_mars():
     program = assemble(".text\naddi $t0, $t1, 0xFFFFFFFF\nlw $t0, 0xFFFFFFFF($s0)\n")
     assert program.errors == []

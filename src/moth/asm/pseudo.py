@@ -366,6 +366,7 @@ def _substitute(token, source_tokens, symbols):
         return str(32 - _imm(source_tokens[-1]))
 
     if token.startswith("BROFF"):
+        # No delayed branching, so the first digit is the branch offset in words.
         return token[5]
 
     match = re.fullmatch(r"(VHL|VH|VL|LL|LH)(\d+)(?:P([1-4]))?(U)?", token)

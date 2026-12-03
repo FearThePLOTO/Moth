@@ -68,6 +68,8 @@ def test_jump_target_keeps_top_bits_of_pc_plus_4():
         ("beq", 5, 6, False),
         ("bne", 5, 6, True),
         ("bne", 5, 5, False),
+        ("bltz", 0x80000000, 0, True),
+        ("bltz", 5, 0, False),
     ],
 )
 def test_branch_taken(mnemonic, rs, rt, taken):
@@ -191,6 +193,25 @@ def test_branch_changes_no_registers():
     results = run_steps(interp, 3)
 
     assert results[2].snapshot.changed_regs == ()
+
+
+def test_bltz_branches_on_a_negative_register():
+    interp = make_interpreter(
+        """
+        addi $t0, $zero, -1
+        bltz $t0, skip
+        addi $t1, $zero, 1
+    skip:
+        addi $t2, $zero, 2
+        """
+    )
+
+    results = run_steps(interp, 3)
+
+    assert results[1].mnemonic == "bltz"
+    assert results[1].snapshot.pc == TEXT_START + 12
+    assert interp.state.read_reg(9) == 0
+    assert interp.state.read_reg(10) == 2
 
 
 def test_backward_branch_loops_until_the_counter_is_zero():

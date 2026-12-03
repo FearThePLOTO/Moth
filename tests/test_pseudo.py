@@ -183,7 +183,11 @@ def test_two_operand_div_is_a_real_instruction():
     assert word_count("div", "$t0, $t1", SYMBOLS) == 1
 
 
-def test_three_operand_div_raises_instead_of_looking_basic():
-    with pytest.raises(ValueError, match="needs an instruction"):
-        expand("div", "$t0, $t1, $t2", SYMBOLS)
-    assert word_count("div", "$t0, $t1, $t2", SYMBOLS) == 1
+def test_three_operand_div_guards_against_zero():
+    assert expand("div", "$t0, $t1, $t2", SYMBOLS) == [
+        ("bne", "$t2, $0, 1"),
+        ("break", ""),
+        ("div", "$t1, $t2"),
+        ("mflo", "$t0"),
+    ]
+    assert word_count("div", "$t0, $t1, $t2", SYMBOLS) == 4

@@ -10,6 +10,7 @@ from .pass1 import parse_integer, split_operands
 from .pseudo import _imm, expand
 
 SHIFTS = {"sll", "srl", "sra"}
+SHIFT_V = {"sllv"}
 PAIR_R = {"mult", "div"}
 ONE_R = {"jr"}
 HILO_R = {"mfhi", "mflo"}
@@ -24,6 +25,7 @@ THREE_R = {
     "nor",
     "slt",
     "sltu",
+    "mul",
 }
 LOAD_STORE = {"lb", "lh", "lw", "lbu", "lhu", "sb", "sh", "sw"}
 SIGNED_I = {"addi", "addiu", "slti", "sltiu", "beq", "bne"}
@@ -58,13 +60,27 @@ def label_address(token: str, program: Program, line: int) -> int:
 
 
 def expected_operand_count(mnemonic: str) -> int:
-    if mnemonic == "syscall":
+    if mnemonic in {"syscall", "break"}:
         return 0
     if mnemonic in ONE_R or mnemonic in HILO_R or mnemonic in {"j", "jal"}:
         return 1
-    if mnemonic in PAIR_R or mnemonic in LOAD_STORE or mnemonic == "lui":
+    if mnemonic in PAIR_R or mnemonic in LOAD_STORE or mnemonic in {"lui", "bltz"}:
         return 2
     return 3
+
+
+def branch_offset(token: str, address: int, program: Program, line: int) -> int:
+    """Return the signed word offset for a label or a numeric offset."""
+    try:
+        offset = parse_integer(token)
+        distance = offset * 4
+    except ValueError:
+        distance = label_address(token, program, line) - (address + 4)
+        offset = distance // 4
+
+    if not -32768 <= offset <= 32767:
+        raise ValueError(f"branch target is {abs(distance)} bytes away, the limit is 131068")
+    return offset
 
 
 def encode(mnemonic: str, operands: str, address: int, program: Program, line: int) -> int:
@@ -79,7 +95,7 @@ def encode(mnemonic: str, operands: str, address: int, program: Program, line: i
         raise ValueError(f"expected {expected} operands for {mnemonic}, got {len(ops)}")
 
     if row.fmt == "R":
-        if mnemonic == "syscall":
+        if mnemonic in {"syscall", "break"}:
             return r_type(row.opcode, 0, 0, 0, 0, row.funct)
         if mnemonic in ONE_R:
             return r_type(row.opcode, register(ops[0], line), 0, 0, 0, row.funct)
@@ -101,6 +117,15 @@ def encode(mnemonic: str, operands: str, address: int, program: Program, line: i
                 shamt,
                 row.funct,
             )
+        if mnemonic in SHIFT_V:
+            return r_type(
+                row.opcode,
+                register(ops[2], line),
+                register(ops[1], line),
+                register(ops[0], line),
+                0,
+                row.funct,
+            )
         if mnemonic in THREE_R:
             return r_type(
                 row.opcode,
@@ -113,14 +138,12 @@ def encode(mnemonic: str, operands: str, address: int, program: Program, line: i
         raise ValueError(f"cannot encode {mnemonic}")
 
     if row.fmt == "I":
+        if mnemonic == "bltz":
+            offset = branch_offset(ops[1], address, program, line)
+            return i_type(row.opcode, register(ops[0], line), 0, offset)
+
         if mnemonic in {"beq", "bne"}:
-            target = label_address(ops[2], program, line)
-            distance = target - (address + 4)
-            offset = distance // 4
-            if not -32768 <= offset <= 32767:
-                raise ValueError(
-                    f"branch target is {abs(distance)} bytes away, the limit is 131068"
-                )
+            offset = branch_offset(ops[2], address, program, line)
             return i_type(row.opcode, register(ops[0], line), register(ops[1], line), offset)
 
         if mnemonic in LOAD_STORE:
