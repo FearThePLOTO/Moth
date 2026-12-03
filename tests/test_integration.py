@@ -46,7 +46,7 @@ def run_lab(name):
 
 def instruction_format(word):
     opcode = word >> 26
-    if opcode == 0:
+    if opcode in (0, 0x1C):
         return "R"
     if opcode in (2, 3):
         return "J"
