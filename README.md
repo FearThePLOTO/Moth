@@ -80,6 +80,21 @@ pnpm --dir web run build
 python -m moth.desktop
 ```
 
+Or, after installing the `ui` extra, use the `moth-desktop` command.
+Program input for read syscalls (`$v0` = 5, 8, 12) is entered in the
+PROGRAM INPUT box in the Run & Debug panel and applied on the next
+Assemble / Run.
+
+Package it as a standalone executable (PyInstaller, onedir build):
+
+```sh
+python -m pip install pyinstaller
+pnpm --dir web run build
+python -m PyInstaller moth.spec --noconfirm
+```
+
+The output folder is `dist/MothIDE/` — zip it to share and run `MothIDE.exe`.
+
 The assembler also works as a library:
 
 <details>

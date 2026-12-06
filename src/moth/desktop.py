@@ -21,14 +21,24 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from moth.asm import assemble
-from moth.debugger import Debugger
+from moth.debugger import DEFAULT_MAX_STEPS, Debugger
 from moth.interpreter import Interpreter
 from moth.registers import REGISTER_NAME_TO_NUMBER
-from moth.state import State
+from moth.state import STACK_START, State
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DIST_DIR = REPO_ROOT / "web" / "dist"
+if getattr(sys, "frozen", False):
+    # PyInstaller bundle: web/dist is packed next to the executable resources.
+    DIST_DIR = Path(getattr(sys, "_MEIPASS", REPO_ROOT)) / "web" / "dist"
+else:
+    DIST_DIR = REPO_ROOT / "web" / "dist"
 MAX_TRACE_LINES = 1000
+SP_REGISTER = REGISTER_NAME_TO_NUMBER["$sp"]
+
+
+class _RunStopped(Exception):
+    """Raised inside a threaded run when the user presses Stop."""
+
 
 REGISTER_ORDER = [
     "$zero",
@@ -57,6 +67,14 @@ class MothApi:
         self._debugger: Debugger | None = None
         self._lock = threading.Lock()
         self._trace: list[str] = []
+        self._executed_steps = 0
+        self._window = None
+        self._stop_requested = threading.Event()
+        self._run_thread: threading.Thread | None = None
+        self._last_run: dict | None = None
+
+    def _run_active(self) -> bool:
+        return self._run_thread is not None and self._run_thread.is_alive()
 
     # -- state snapshot -------------------------------------------------
     def _snapshot(self, status: str = "ready", error: str | None = None, steps: int = 0) -> dict:
@@ -100,30 +118,58 @@ class MothApi:
 
     @staticmethod
     def _memory_rows(dbg: Debugger) -> list[dict]:
-        rows: list[dict] = []
-        seen: set[int] = set()
-        for addr in sorted(dbg.program.data.keys()):
-            row_addr = addr - (addr % 4)
-            if row_addr in seen:
-                continue
-            seen.add(row_addr)
+        """Rows for the .data, .text and current .stack window.
+
+        .data comes from live memory, .text from the assembled instruction
+        words (little-endian, like the engine memory), and .stack is a
+        window around $sp plus any written stack addresses near the top.
+        """
+        by_row: dict[int, list[int]] = {}
+
+        def read_row(row_addr: int) -> list[int]:
             values = []
             for offset in range(4):
                 try:
                     values.append(dbg.state.memory.read_byte(row_addr + offset))
                 except Exception:
                     values.append(0)
-            rows.append({"address": row_addr, "bytes": values})
-        return rows
+            return values
+
+        for addr in dbg.program.data:
+            row_addr = addr - (addr % 4)
+            if row_addr not in by_row:
+                by_row[row_addr] = read_row(row_addr)
+
+        for instruction in dbg.program.instructions:
+            row_addr = instruction.address - (instruction.address % 4)
+            if row_addr not in by_row:
+                word = instruction.word or 0
+                by_row[row_addr] = list(word.to_bytes(4, "little"))
+
+        aligned_sp = dbg.state.read_reg(SP_REGISTER)
+        aligned_sp -= aligned_sp % 4
+        stack_rows = {aligned_sp - 60 + i * 4 for i in range(31)}
+        stack_rows.update(
+            addr - (addr % 4)
+            for addr in dbg.state.memory.data
+            if STACK_START - 0x1000 <= addr <= STACK_START + 0x100
+        )
+        for row_addr in stack_rows:
+            if row_addr not in by_row:
+                by_row[row_addr] = read_row(row_addr)
+
+        return [{"address": addr, "bytes": by_row[addr]} for addr in sorted(by_row)]
 
     @contextmanager
-    def _tracing(self, dbg: Debugger) -> Iterator[None]:
+    def _tracing(self, dbg: Debugger, cancellable: bool = False) -> Iterator[None]:
         """Record one terminal line per executed instruction while running.
 
         The trace is capped so a program that runs to the step limit cannot
         flood the UI with a million lines; a truncation marker is appended.
+        When cancellable, a requested stop aborts the run between steps.
         """
         self._trace = []
+        self._executed_steps = 0
         interpreter = dbg.interpreter
         original_step = interpreter.step
         by_address = {i.address: i for i in dbg.program.instructions}
@@ -131,6 +177,9 @@ class MothApi:
 
         def recording_step(*args, **kwargs):
             nonlocal truncated
+            self._executed_steps += 1
+            if cancellable and self._stop_requested.is_set():
+                raise _RunStopped
             instruction = by_address.get(dbg.pc)
             if instruction is not None:
                 if len(self._trace) < MAX_TRACE_LINES:
@@ -147,9 +196,17 @@ class MothApi:
             interpreter.step = original_step  # type: ignore[method-assign]
 
     # -- API called from JavaScript (returns JSON strings) ---------------
-    def assemble(self, source: str) -> str:
+    def assemble(self, source: str, inputs: list | None = None) -> str:
         with self._lock:
+            if self._run_active():
+                return json.dumps(
+                    {"errors": [], "instructions": [], "state": self._snapshot("running")}
+                )
             self._trace = []
+            self._last_run = None
+            clean_inputs = [
+                item if isinstance(item, (int, str)) else str(item) for item in (inputs or [])
+            ]
             try:
                 program = assemble(source)
             except Exception as exc:
@@ -166,7 +223,7 @@ class MothApi:
             if errors:
                 self._debugger = None
                 return json.dumps({"errors": errors, "instructions": [], "state": self._snapshot()})
-            self._debugger = Debugger(Interpreter(program, State()))
+            self._debugger = Debugger(Interpreter(program, State(), inputs=clean_inputs))
             instructions = [
                 {"address": i.address, "line": i.line, "text": i.text, "word": i.word}
                 for i in program.instructions
@@ -181,7 +238,10 @@ class MothApi:
 
     def reset(self) -> str:
         with self._lock:
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
             self._trace = []
+            self._last_run = None
             if self._debugger is not None:
                 self._debugger.reset()
             return json.dumps(self._snapshot())
@@ -189,35 +249,140 @@ class MothApi:
     def step(self) -> str:
         with self._lock:
             dbg = self._debugger
-            if dbg is None:
+            if dbg is None or self._run_active():
                 return json.dumps(self._snapshot())
             with self._tracing(dbg):
                 event = dbg.step()
             error = str(event.error) if event.error is not None else None
             return json.dumps(self._snapshot(event.reason, error, event.steps))
 
+    # JavaScript-friendly alias: step into a jal instead of over it.
+    def stepInto(self) -> str:
+        return self.step()
+
+    def stepOut(self) -> str:
+        with self._lock:
+            dbg = self._debugger
+            if dbg is None or self._run_active():
+                return json.dumps(self._snapshot())
+            if not dbg.call_stack:
+                with self._tracing(dbg):
+                    event = dbg.step()
+                error = str(event.error) if event.error is not None else None
+                return json.dumps(self._snapshot(event.reason, error, event.steps))
+            return_address = dbg.call_stack[-1].return_address
+            target_depth = len(dbg.call_stack) - 1
+            reason = "step_out"
+            steps = 0
+            error_text: str | None = None
+            with self._tracing(dbg):
+                while steps < DEFAULT_MAX_STEPS:
+                    event = dbg.step()
+                    steps += event.steps
+                    if event.reason != "step":
+                        reason = event.reason
+                        error_text = str(event.error) if event.error is not None else None
+                        break
+                    if dbg.halted:
+                        reason = "finished"
+                        break
+                    if dbg.pc in dbg.breakpoints:
+                        reason = "breakpoint"
+                        break
+                    if dbg.pc == return_address and len(dbg.call_stack) <= target_depth:
+                        break
+            return json.dumps(self._snapshot(reason, error_text, steps))
+
     def stepOver(self) -> str:
         with self._lock:
             dbg = self._debugger
-            if dbg is None:
+            if dbg is None or self._run_active():
                 return json.dumps(self._snapshot())
             with self._tracing(dbg):
                 event = dbg.step_over()
             error = str(event.error) if event.error is not None else None
             return json.dumps(self._snapshot(event.reason, error, event.steps))
 
-    def run(self) -> str:
-        with self._lock:
-            dbg = self._debugger
-            if dbg is None:
-                return json.dumps(self._snapshot())
-            with self._tracing(dbg):
+    def _execute_run(self, ignore_breakpoints: bool) -> None:
+        dbg = self._debugger
+        if dbg is None:
+            return
+        saved_breakpoints = None
+        event = None
+        stopped = False
+        error_text: str | None = None
+        try:
+            with self._tracing(dbg, cancellable=True):
+                if ignore_breakpoints:
+                    saved_breakpoints = dbg.breakpoints
+                    dbg.breakpoints = set()
                 event = dbg.run()
-            error = str(event.error) if event.error is not None else None
-            return json.dumps(self._snapshot(event.reason, error, event.steps))
+        except _RunStopped:
+            stopped = True
+        except Exception as exc:
+            error_text = str(exc)
+        finally:
+            if saved_breakpoints is not None:
+                dbg.breakpoints = saved_breakpoints
+        if stopped:
+            self._last_run = {
+                "status": "stopped",
+                "steps": self._executed_steps,
+                "error": None,
+            }
+        elif event is not None:
+            self._last_run = {
+                "status": event.reason,
+                "steps": event.steps,
+                "error": str(event.error) if event.error is not None else None,
+            }
+        else:
+            self._last_run = {"status": "error", "steps": self._executed_steps, "error": error_text}
+
+    def _start_run(self, ignore_breakpoints: bool) -> str:
+        with self._lock:
+            if self._debugger is None:
+                return json.dumps(self._snapshot())
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            self._stop_requested.clear()
+            self._last_run = None
+            self._trace = []
+            self._executed_steps = 0
+            thread = threading.Thread(
+                target=self._execute_run,
+                args=(ignore_breakpoints,),
+                daemon=True,
+                name="moth-run",
+            )
+            self._run_thread = thread
+            thread.start()
+        return json.dumps(self._snapshot("running"))
+
+    def run(self) -> str:
+        return self._start_run(False)
+
+    def runWithoutDebugging(self) -> str:
+        return self._start_run(True)
+
+    def getState(self) -> str:
+        if self._run_active():
+            return json.dumps(self._snapshot("running", steps=self._executed_steps))
+        last = self._last_run
+        if last is not None:
+            return json.dumps(self._snapshot(last["status"], last["error"], last["steps"]))
+        return json.dumps(self._snapshot())
+
+    def stop(self) -> str:
+        self._stop_requested.set()
+        if self._run_active():
+            return json.dumps(self._snapshot("running", steps=self._executed_steps))
+        return json.dumps(self._snapshot())
 
     def toggleBreakpoint(self, line: int) -> str:
         with self._lock:
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
             self._trace = []
             dbg = self._debugger
             if dbg is not None:
@@ -231,6 +396,47 @@ class MothApi:
                     else:
                         dbg.set_breakpoint(address)
             return json.dumps(self._snapshot())
+
+    # -- real files on disk (native dialogs on the desktop) --------------
+    def openFile(self) -> str:
+        if self._window is None:
+            return json.dumps({"cancelled": True})
+        import webview
+
+        result = self._window.create_file_dialog(
+            webview.OPEN_DIALOG,
+            allow_multiple=False,
+            file_types=("MIPS assembly (*.asm;*.mips;*.s;*.txt)", "All files (*.*)"),
+        )
+        if not result:
+            return json.dumps({"cancelled": True})
+        path = Path(result[0])
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            return json.dumps({"cancelled": True, "error": str(exc)})
+        return json.dumps({"path": str(path), "name": path.name, "content": content})
+
+    def saveFile(self, path: str | None, content: str, suggested_name: str | None = None) -> str:
+        if not path:
+            if self._window is None:
+                return json.dumps({"cancelled": True})
+            import webview
+
+            result = self._window.create_file_dialog(
+                webview.SAVE_DIALOG,
+                save_filename=suggested_name or "main.asm",
+                file_types=("MIPS assembly (*.asm;*.mips;*.s;*.txt)", "All files (*.*)"),
+            )
+            if not result:
+                return json.dumps({"cancelled": True})
+            path = result[0]
+        target = Path(path)
+        try:
+            target.write_text(content, encoding="utf-8")
+        except OSError as exc:
+            return json.dumps({"cancelled": True, "error": str(exc)})
+        return json.dumps({"path": str(target), "name": target.name})
 
 
 def main() -> int:
@@ -255,9 +461,9 @@ def main() -> int:
             min_size=(900, 600),
             background_color="#0a0a0a",
         )
-        _ = window
+        api._window = window
     else:
-        webview.create_window(
+        window = webview.create_window(
             "Moth IDE",
             html=(
                 "<html><body style='background:#0a0a0a;color:#cfd6d1;"
@@ -270,6 +476,7 @@ def main() -> int:
             width=800,
             height=400,
         )
+        api._window = window
     webview.start(debug=False)
     return 0
 

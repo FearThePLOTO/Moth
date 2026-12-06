@@ -58,8 +58,13 @@ export function useCommandRegistry(): CommandRegistry {
   const toggleCenteredLayout = useMothStore((s) => s.toggleCenteredLayout)
   const toggleEditorFullscreen = useMothStore((s) => s.toggleEditorFullscreen)
   const assembleBackend = useMothStore((s) => s.assembleBackend)
+  const openFileDialog = useMothStore((s) => s.openFileDialog)
+  const saveToDisk = useMothStore((s) => s.saveToDisk)
   const run = useMothStore((s) => s.run)
+  const runWithoutDebugging = useMothStore((s) => s.runWithoutDebugging)
   const step = useMothStore((s) => s.step)
+  const stepInto = useMothStore((s) => s.stepInto)
+  const stepOut = useMothStore((s) => s.stepOut)
   const stop = useMothStore((s) => s.stop)
   const reset = useMothStore((s) => s.reset)
   const status = useMothStore((s) => s.status)
@@ -74,13 +79,11 @@ export function useCommandRegistry(): CommandRegistry {
     ;(notify as any)._t = window.setTimeout(() => setStatusMessage(null), 2200)
   }
 
-  const notReady = (what: string) => () => notify(`${what} is not available yet (web MVP / Phase 2).`)
-
   const commands: Command[] = [
     { id: 'file.new', label: 'New File', category: 'File', shortcut: 'Ctrl+N', enabled: true, run: () => { createFile(); notify('New file created.') } },
-    { id: 'file.open', label: 'Open File...', category: 'File', shortcut: 'Ctrl+O', enabled: false, run: notReady('Open File') },
-    { id: 'file.save', label: 'Save', category: 'File', shortcut: 'Ctrl+S', enabled: !!fileName, run: () => notify(fileName ? `Saved ${fileName} (demo state).` : 'No file to save.') },
-    { id: 'file.saveAs', label: 'Save As...', category: 'File', shortcut: 'Ctrl+Shift+S', enabled: false, run: notReady('Save As') },
+    { id: 'file.open', label: 'Open File...', category: 'File', shortcut: 'Ctrl+O', enabled: bridgeAvailable(), run: () => { openFileDialog(); notify('Choose a MIPS file to open…') } },
+    { id: 'file.save', label: 'Save', category: 'File', shortcut: 'Ctrl+S', enabled: !!fileName, run: () => { if (bridgeAvailable()) { saveToDisk(false); notify('Saving…') } else { notify(fileName ? `Saved ${fileName} (demo state).` : 'No file to save.') } } },
+    { id: 'file.saveAs', label: 'Save As...', category: 'File', shortcut: 'Ctrl+Shift+S', enabled: bridgeAvailable(), run: () => { saveToDisk(true); notify('Choose where to save…') } },
     { id: 'file.closeTab', label: 'Close Editor', category: 'File', shortcut: 'Ctrl+W', enabled: !!fileName, run: () => { closeActiveTab(); notify('Closed editor tab.') } },
 
     { id: 'edit.undo', label: 'Undo', category: 'Edit', shortcut: 'Ctrl+Z', enabled: !!fileName, run: () => notify('Use editor undo (Ctrl+Z) inside the editor.') },
@@ -101,14 +104,14 @@ export function useCommandRegistry(): CommandRegistry {
     { id: 'view.toggleFullscreen', label: 'Toggle Full Screen Editor', category: 'View', enabled: true, run: () => { toggleEditorFullscreen(); notify('Toggled full screen editor.') } },
 
     { id: 'run.assemble', label: 'Assemble', category: 'Run', shortcut: 'Ctrl+Shift+A', enabled: bridgeAvailable(), run: () => { assembleBackend(); notify(bridgeAvailable() ? 'Assembling with Moth backend…' : 'Assemble is available in the desktop build.') } },
-    { id: 'run.run', label: 'Run / Continue', category: 'Run', shortcut: 'F5', enabled: !!fileName && status !== 'finished' && status !== 'running', run: () => { run(); notify('Run started (demo).') } },
-    { id: 'run.runNoDebug', label: 'Run Without Debugging', category: 'Run', shortcut: 'Ctrl+F5', enabled: false, run: notReady('Run Without Debugging') },
+    { id: 'run.run', label: 'Run / Continue', category: 'Run', shortcut: 'F5', enabled: !!fileName && status !== 'finished' && status !== 'running', run: () => { run(); notify('Run started.') } },
+    { id: 'run.runNoDebug', label: 'Run Without Debugging', category: 'Run', shortcut: 'Ctrl+F5', enabled: bridgeAvailable() && !!fileName && status !== 'finished' && status !== 'running', run: () => { runWithoutDebugging(); notify('Running without debugging…') } },
     { id: 'run.stop', label: 'Stop', category: 'Run', shortcut: 'Shift+F5', enabled: status === 'running' || status === 'paused', run: () => { stop(); notify('Execution paused/stopped.') } },
-    { id: 'run.restart', label: 'Restart', category: 'Run', shortcut: 'Ctrl+Shift+F5', enabled: !!fileName, run: () => { reset(); notify('Restarted (reset demo state).') } },
+    { id: 'run.restart', label: 'Restart', category: 'Run', shortcut: 'Ctrl+Shift+F5', enabled: !!fileName && status !== 'running', run: () => { reset(); notify('Restarted.') } },
 
-    { id: 'debug.stepOver', label: 'Step Over', category: 'Debug', shortcut: 'F10', enabled: !!fileName && status !== 'finished' && status !== 'running', run: () => { step(); notify('Stepped (demo).') } },
-    { id: 'debug.stepInto', label: 'Step Into', category: 'Debug', shortcut: 'F11', enabled: false, run: notReady('Step Into') },
-    { id: 'debug.stepOut', label: 'Step Out', category: 'Debug', shortcut: 'Shift+F11', enabled: false, run: notReady('Step Out') },
+    { id: 'debug.stepOver', label: 'Step Over', category: 'Debug', shortcut: 'F10', enabled: !!fileName && status !== 'finished' && status !== 'running', run: () => { step(); notify('Stepped.') } },
+    { id: 'debug.stepInto', label: 'Step Into', category: 'Debug', shortcut: 'F11', enabled: bridgeAvailable() && !!fileName && status !== 'finished' && status !== 'running', run: () => { stepInto(); notify('Stepped into.') } },
+    { id: 'debug.stepOut', label: 'Step Out', category: 'Debug', shortcut: 'Shift+F11', enabled: bridgeAvailable() && !!fileName && status !== 'finished' && status !== 'running', run: () => { stepOut(); notify('Stepped out.') } },
     { id: 'debug.toggleBreakpoint', label: 'Toggle Breakpoint', category: 'Debug', shortcut: 'F9', enabled: !!currentLine, run: () => {
       if (!currentLine) { notify('No current line to toggle breakpoint.'); return }
       toggleBreakpoint(currentLine); notify(`Toggled breakpoint at line ${currentLine}.`)

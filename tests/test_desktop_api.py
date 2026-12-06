@@ -1,4 +1,5 @@
 import json
+import time
 
 from moth.desktop import MothApi
 
@@ -22,6 +23,15 @@ def _assembled_api() -> MothApi:
     return api
 
 
+def _wait_for_run(api: MothApi) -> dict:
+    for _ in range(500):
+        snap = json.loads(api.getState())
+        if snap["status"] != "running":
+            return snap
+        time.sleep(0.01)
+    raise AssertionError("run did not finish in time")
+
+
 def test_step_reports_trace_steps_and_registers():
     api = _assembled_api()
 
@@ -43,7 +53,10 @@ def test_run_stops_at_breakpoint_with_trace():
     bp = json.loads(api.toggleBreakpoint(5))
     assert bp["breakpoints"] == [0x00400004]
 
-    snap = json.loads(api.run())
+    started = json.loads(api.run())
+    assert started["status"] == "running"
+
+    snap = _wait_for_run(api)
 
     assert snap["status"] == "breakpoint"
     assert snap["steps"] == 1
@@ -88,6 +101,112 @@ def test_step_over_jal_traces_the_callee():
     assert snap["pc"] == 0x00400004
     assert snap["registers"]["$t0"] == 9
     assert len(snap["trace"]) == 3
+
+
+JAL_PROGRAM = "\n".join(
+    [
+        "        .text",
+        "main:   jal func",
+        "        li $v0, 1",
+        "        j done",
+        "func:   li $t0, 9",
+        "        jr $ra",
+        "done:",
+    ]
+)
+
+
+def test_step_into_and_step_out_jal():
+    api = MothApi()
+    assert json.loads(api.assemble(JAL_PROGRAM))["errors"] == []
+
+    into = json.loads(api.stepInto())
+
+    assert into["status"] == "step"
+    assert into["steps"] == 1
+    assert into["pc"] == 0x0040000C
+    assert into["trace"][0].startswith("[0x00400000] jal")
+
+    out = json.loads(api.stepOut())
+
+    assert out["status"] == "step_out"
+    assert out["steps"] == 2
+    assert out["pc"] == 0x00400004
+    assert out["registers"]["$t0"] == 9
+
+
+def test_run_without_debugging_ignores_then_restores_breakpoints():
+    api = _assembled_api()
+    json.loads(api.toggleBreakpoint(5))
+
+    json.loads(api.runWithoutDebugging())
+    snap = _wait_for_run(api)
+
+    assert snap["status"] == "finished"
+    assert snap["steps"] == 3
+    assert snap["breakpoints"] == [0x00400004]
+
+
+def test_threaded_run_can_be_stopped():
+    api = MothApi()
+    result = json.loads(api.assemble("        .text\nmain:   j main\n"))
+    assert result["errors"] == []
+
+    started = json.loads(api.run())
+    assert started["status"] == "running"
+    json.loads(api.stop())
+
+    snap = _wait_for_run(api)
+
+    assert snap["status"] == "stopped"
+    assert snap["steps"] > 0
+
+
+def test_syscall_inputs_are_consumed():
+    api = MothApi()
+    source = "\n".join(
+        [
+            "        .text",
+            "main:   li $v0, 5",
+            "        syscall",
+            "        move $a0, $v0",
+            "        li $v0, 1",
+            "        syscall",
+            "        li $v0, 10",
+            "        syscall",
+        ]
+    )
+    result = json.loads(api.assemble(source, [42]))
+    assert result["errors"] == []
+
+    json.loads(api.run())
+    snap = _wait_for_run(api)
+
+    assert snap["status"] == "finished"
+    assert snap["output"] == "42"
+
+
+def test_save_file_writes_to_disk(tmp_path):
+    api = MothApi()
+    target = tmp_path / "prog.asm"
+
+    res = json.loads(api.saveFile(str(target), "        li $v0, 1\n"))
+
+    assert not res.get("cancelled")
+    assert res["name"] == "prog.asm"
+    assert target.read_text(encoding="utf-8") == "        li $v0, 1\n"
+    # Without a window (tests/headless) the dialog is reported as cancelled.
+    assert json.loads(api.openFile())["cancelled"] is True
+
+
+def test_memory_rows_include_text_and_stack():
+    api = _assembled_api()
+
+    snap = json.loads(api.reset())
+    addresses = {row["address"] for row in snap["memory"]}
+
+    assert 0x00400000 in addresses
+    assert any(addr >= 0x7FF00000 for addr in addresses)
 
 
 def test_assemble_reports_errors():

@@ -11,6 +11,16 @@ const segments: { id: SegmentId; label: string }[] = [
   { id: 'stack', label: '.stack' },
 ]
 
+const TEXT_START = 0x00400000
+const DATA_START = 0x10010000
+const STACK_FLOOR = 0x7ff00000
+
+function inSegment(address: number, segment: SegmentId): boolean {
+  if (segment === 'text') return address >= TEXT_START && address < DATA_START
+  if (segment === 'data') return address >= DATA_START && address < STACK_FLOOR
+  return address >= STACK_FLOOR
+}
+
 const pointerPriority = ['$sp', '$a0', '$a1', '$a2', '$a3', '$v0', '$v1', '$at', '$s0', '$s1', '$s2', '$s3', '$s4', '$s5', '$s6', '$s7']
 
 function wordBE(bytes: number[]): number {
@@ -65,7 +75,7 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
     return null
   }
 
-  const isData = segment === 'data'
+  const visibleRows = memory.filter((row) => inSegment(row.address, segment))
 
   return (
     <div className="p-3 min-h-0 h-full flex flex-col">
@@ -75,7 +85,7 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
             key={s.id}
             onClick={() => setSegment(s.id)}
             aria-pressed={segment === s.id}
-            title={s.id === 'data' ? '.data segment' : `${s.label} segment — empty in demo until Phase 2`}
+            title={`${s.label} segment`}
             className={`mono text-[11px] px-2 py-1 rounded border transition-colors ${
               segment === s.id
                 ? 'text-[#eaffea] font-semibold bg-[#2f6a3a] border-[#7fd06f] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.5)]'
@@ -86,16 +96,16 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
           </button>
         ))}
         <span className="ml-auto text-[10px] text-[#7f8a86]">
-          {isData ? `${memory.length} rows` : 'empty in demo'}
+          {`${visibleRows.length} rows`}
         </span>
       </div>
 
-      {!isData ? (
+      {visibleRows.length === 0 ? (
         <div className="flex-1 min-h-0 flex items-center justify-center border border-[var(--line)] rounded-md">
           <div className="text-center px-4">
-            <div className="mono text-[12px] text-[var(--muted)]">{segment === 'text' ? '.text' : '.stack'} segment</div>
+            <div className="mono text-[12px] text-[var(--muted)]">{segment === 'text' ? '.text' : segment === 'stack' ? '.stack' : '.data'} segment</div>
             <div className="text-[11px] text-[#6f7b77] mt-1">
-              Empty in the demo — real segments arrive with the CPU memory in Phase 2.
+              No rows in this segment yet — assemble or run a program first.
             </div>
           </div>
         </div>
@@ -110,7 +120,7 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
               </tr>
             </thead>
             <tbody>
-              {memory.map((row) => {
+              {visibleRows.map((row) => {
                 const tag = pointerTag(row)
                 const rowChanged = row.bytes.some((_, i) => changedKeys.has(`${row.address}:${i}`))
                 return (

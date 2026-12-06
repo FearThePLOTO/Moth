@@ -37,27 +37,49 @@ export interface BridgeAssembleResult {
   state: BridgeSnapshot
 }
 
+export interface BridgeFileResult {
+  cancelled?: boolean
+  path?: string
+  name?: string
+  content?: string
+  error?: string
+}
+
 interface BridgeTransport {
   send: (message: string) => void
   onmessage: ((event: { data: string }) => void) | null
 }
 
 interface BridgeObject {
-  assemble: (source: string) => Promise<BridgeAssembleResult | string>
+  assemble: (source: string, inputs: (number | string)[]) => Promise<BridgeAssembleResult | string>
   reset: () => Promise<BridgeSnapshot | string>
   step: () => Promise<BridgeSnapshot | string>
+  stepInto: () => Promise<BridgeSnapshot | string>
+  stepOut: () => Promise<BridgeSnapshot | string>
   stepOver: () => Promise<BridgeSnapshot | string>
   run: () => Promise<BridgeSnapshot | string>
+  runWithoutDebugging: () => Promise<BridgeSnapshot | string>
+  stop: () => Promise<BridgeSnapshot | string>
+  getState?: () => Promise<BridgeSnapshot | string>
   toggleBreakpoint: (line: number) => Promise<BridgeSnapshot | string>
+  openFile: () => Promise<BridgeFileResult | string>
+  saveFile: (path: string | null, content: string, suggestedName: string) => Promise<BridgeFileResult | string>
 }
 
 interface PywebviewApi {
-  assemble: (source: string) => Promise<string>
+  assemble: (source: string, inputs: (number | string)[]) => Promise<string>
   reset: () => Promise<string>
   step: () => Promise<string>
+  stepInto: () => Promise<string>
+  stepOut: () => Promise<string>
   stepOver: () => Promise<string>
   run: () => Promise<string>
+  runWithoutDebugging: () => Promise<string>
+  stop: () => Promise<string>
+  getState: () => Promise<string>
   toggleBreakpoint: (line: number) => Promise<string>
+  openFile: () => Promise<string>
+  saveFile: (path: string | null, content: string, suggestedName: string) => Promise<string>
 }
 
 declare global {
@@ -168,12 +190,19 @@ export async function initBridge(): Promise<boolean> {
         : desktopFile ? await waitForPywebview(3000) : null
       if (pyApi) {
         bridgeObject = {
-          assemble: (source) => pyApi.assemble(source),
+          assemble: (source, inputs) => pyApi.assemble(source, inputs),
           reset: () => pyApi.reset(),
           step: () => pyApi.step(),
+          stepInto: () => pyApi.stepInto(),
+          stepOut: () => pyApi.stepOut(),
           stepOver: () => pyApi.stepOver(),
           run: () => pyApi.run(),
+          runWithoutDebugging: () => pyApi.runWithoutDebugging(),
+          stop: () => pyApi.stop(),
+          getState: () => pyApi.getState(),
           toggleBreakpoint: (line) => pyApi.toggleBreakpoint(line),
+          openFile: () => pyApi.openFile(),
+          saveFile: (path, content, suggestedName) => pyApi.saveFile(path, content, suggestedName),
         }
         window.mothBridge = bridgeObject
         return true
@@ -187,12 +216,19 @@ export async function initBridge(): Promise<boolean> {
       await Promise.race([channel.ready, timeout])
       if (!channel.hasObject('mothBridge')) return false
       bridgeObject = {
-        assemble: (source) => channel.invoke('mothBridge', 'assemble', source) as Promise<BridgeAssembleResult>,
+        assemble: (source, inputs) => channel.invoke('mothBridge', 'assemble', source, inputs) as Promise<BridgeAssembleResult>,
         reset: () => channel.invoke('mothBridge', 'reset') as Promise<BridgeSnapshot>,
         step: () => channel.invoke('mothBridge', 'step') as Promise<BridgeSnapshot>,
+        stepInto: () => channel.invoke('mothBridge', 'stepInto') as Promise<BridgeSnapshot>,
+        stepOut: () => channel.invoke('mothBridge', 'stepOut') as Promise<BridgeSnapshot>,
         stepOver: () => channel.invoke('mothBridge', 'stepOver') as Promise<BridgeSnapshot>,
         run: () => channel.invoke('mothBridge', 'run') as Promise<BridgeSnapshot>,
+        runWithoutDebugging: () => channel.invoke('mothBridge', 'runWithoutDebugging') as Promise<BridgeSnapshot>,
+        stop: () => channel.invoke('mothBridge', 'stop') as Promise<BridgeSnapshot>,
+        getState: () => channel.invoke('mothBridge', 'getState') as Promise<BridgeSnapshot>,
         toggleBreakpoint: (line) => channel.invoke('mothBridge', 'toggleBreakpoint', line) as Promise<BridgeSnapshot>,
+        openFile: () => channel.invoke('mothBridge', 'openFile') as Promise<BridgeFileResult>,
+        saveFile: (path, content, suggestedName) => channel.invoke('mothBridge', 'saveFile', path, content, suggestedName) as Promise<BridgeFileResult>,
       }
       window.mothBridge = bridgeObject
       return true
@@ -208,9 +244,12 @@ function asSnapshot(raw: BridgeSnapshot | string): BridgeSnapshot {
   return typeof raw === 'string' ? (JSON.parse(raw) as BridgeSnapshot) : raw
 }
 
-export async function bridgeAssemble(source: string): Promise<BridgeAssembleResult | null> {
+export async function bridgeAssemble(
+  source: string,
+  inputs: (number | string)[] = [],
+): Promise<BridgeAssembleResult | null> {
   if (!(await initBridge()) || !bridgeObject) return null
-  const raw = await bridgeObject.assemble(source)
+  const raw = await bridgeObject.assemble(source, inputs)
   const res: BridgeAssembleResult = typeof raw === 'string' ? JSON.parse(raw) : raw
   cachedInstructions = res.instructions ?? []
   resetBridgeOutputTracking()
@@ -227,9 +266,60 @@ export async function bridgeStepOver(): Promise<BridgeSnapshot | null> {
   return asSnapshot(await bridgeObject.stepOver())
 }
 
+export async function bridgeStepInto(): Promise<BridgeSnapshot | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asSnapshot(await bridgeObject.stepInto())
+}
+
+export async function bridgeStepOut(): Promise<BridgeSnapshot | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asSnapshot(await bridgeObject.stepOut())
+}
+
 export async function bridgeRun(): Promise<BridgeSnapshot | null> {
   if (!(await initBridge()) || !bridgeObject) return null
   return asSnapshot(await bridgeObject.run())
+}
+
+export async function bridgeRunWithoutDebugging(): Promise<BridgeSnapshot | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asSnapshot(await bridgeObject.runWithoutDebugging())
+}
+
+export async function bridgeStop(): Promise<BridgeSnapshot | null> {
+  if (!bridgeObject?.stop) return null
+  try {
+    return asSnapshot(await bridgeObject.stop())
+  } catch {
+    return null
+  }
+}
+
+export async function bridgeGetState(): Promise<BridgeSnapshot | null> {
+  if (!bridgeObject?.getState) return null
+  try {
+    return asSnapshot(await bridgeObject.getState())
+  } catch {
+    return null
+  }
+}
+
+function asFileResult(raw: BridgeFileResult | string): BridgeFileResult {
+  return typeof raw === 'string' ? (JSON.parse(raw) as BridgeFileResult) : raw
+}
+
+export async function bridgeOpenFile(): Promise<BridgeFileResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asFileResult(await bridgeObject.openFile())
+}
+
+export async function bridgeSaveFile(
+  path: string | null,
+  content: string,
+  suggestedName: string,
+): Promise<BridgeFileResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asFileResult(await bridgeObject.saveFile(path, content, suggestedName))
 }
 
 export async function bridgeReset(): Promise<BridgeSnapshot | null> {
