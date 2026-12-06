@@ -1,4 +1,5 @@
 import json
+import subprocess
 import time
 
 from moth.desktop import MothApi, _scan_project_files
@@ -261,6 +262,27 @@ def test_save_file_writes_to_disk(tmp_path):
     assert target.read_text(encoding="utf-8") == "        li $v0, 1\n"
     # Without a window (tests/headless) the dialog is reported as cancelled.
     assert json.loads(api.openFile())["cancelled"] is True
+
+
+def test_show_dialog_uses_subprocess(monkeypatch):
+    api = MothApi()
+    api._window = object()
+    seen = {}
+
+    def fake_run(args, **kwargs):
+        seen["args"] = args
+        return subprocess.CompletedProcess(args, 0, stdout="/tmp/prog.asm\n", stderr="")
+
+    monkeypatch.setattr("moth.desktop.subprocess.run", fake_run)
+
+    assert api._show_dialog(10) == ("/tmp/prog.asm",)
+    assert "open" in seen["args"]
+
+    monkeypatch.setattr(
+        "moth.desktop.subprocess.run",
+        lambda args, **kwargs: subprocess.CompletedProcess(args, 0, stdout="", stderr=""),
+    )
+    assert api._show_dialog(20) is None
 
 
 def test_scan_project_files_skips_noise(tmp_path):

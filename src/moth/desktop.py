@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
 from collections.abc import Iterator
@@ -506,16 +507,61 @@ class MothApi:
             return json.dumps(self._snapshot())
 
     # -- real files on disk (native dialogs on the desktop) --------------
+    def _show_dialog(self, dialog_type, **kwargs):
+        """Show a native file dialog in a separate GUI process.
+
+        pywebview's Windows backend runs dialogs on the calling thread;
+        JS-API calls arrive on a non-GUI thread, where the WinForms dialog
+        blocks without ever appearing. A short-lived subprocess
+        (moth.file_dialog) owns a normal GUI main thread, so its dialog
+        shows reliably. Falls back to pywebview's own dialog only if the
+        subprocess cannot run at all.
+        """
+        window = self._window
+        if window is None:
+            return None
+        kind = {10: "open", 20: "folder", 30: "save"}.get(int(dialog_type), "open")
+        payload = {
+            "save_filename": kwargs.get("save_filename", ""),
+            "file_types": list(kwargs.get("file_types", ())),
+        }
+        env = None
+        if getattr(sys, "frozen", False):
+            args = [sys.executable, "--moth-file-dialog", kind, json.dumps(payload)]
+        else:
+            args = [
+                sys.executable,
+                "-c",
+                "from moth.file_dialog import main; main()",
+                "--moth-file-dialog",
+                kind,
+                json.dumps(payload),
+            ]
+            env = dict(os.environ)
+            src_dir = str(Path(__file__).resolve().parents[1])
+            existing = env.get("PYTHONPATH", "")
+            env["PYTHONPATH"] = src_dir + (os.pathsep + existing if existing else "")
+        proc = subprocess.run(args, capture_output=True, text=True, env=env)
+        if proc.returncode != 0:
+            # Subprocess unavailable (e.g. no Tkinter): try pywebview itself.
+            return window.create_file_dialog(dialog_type, **kwargs)
+        lines = proc.stdout.strip().splitlines()
+        path = lines[-1].strip() if lines else ""
+        return (path,) if path else None
+
     def openFile(self) -> str:
         if self._window is None:
             return json.dumps({"cancelled": True})
         import webview
 
-        result = self._window.create_file_dialog(
-            webview.OPEN_DIALOG,
-            allow_multiple=False,
-            file_types=("MIPS assembly (*.asm;*.mips;*.s;*.txt)", "All files (*.*)"),
-        )
+        try:
+            result = self._show_dialog(
+                webview.FileDialog.OPEN,
+                allow_multiple=False,
+                file_types=("MIPS assembly (*.asm;*.mips;*.s;*.txt)", "All files (*.*)"),
+            )
+        except Exception as exc:
+            return json.dumps({"cancelled": True, "error": str(exc)})
         if not result:
             return json.dumps({"cancelled": True})
         path = Path(result[0])
@@ -531,11 +577,14 @@ class MothApi:
                 return json.dumps({"cancelled": True})
             import webview
 
-            result = self._window.create_file_dialog(
-                webview.SAVE_DIALOG,
-                save_filename=suggested_name or "main.asm",
-                file_types=("MIPS assembly (*.asm;*.mips;*.s;*.txt)", "All files (*.*)"),
-            )
+            try:
+                result = self._show_dialog(
+                    webview.FileDialog.SAVE,
+                    save_filename=suggested_name or "main.asm",
+                    file_types=("MIPS assembly (*.asm;*.mips;*.s;*.txt)", "All files (*.*)"),
+                )
+            except Exception as exc:
+                return json.dumps({"cancelled": True, "error": str(exc)})
             if not result:
                 return json.dumps({"cancelled": True})
             path = result[0]
@@ -551,7 +600,10 @@ class MothApi:
             return json.dumps({"cancelled": True})
         import webview
 
-        result = self._window.create_file_dialog(webview.FOLDER_DIALOG)
+        try:
+            result = self._show_dialog(webview.FileDialog.FOLDER)
+        except Exception as exc:
+            return json.dumps({"cancelled": True, "error": str(exc)})
         if not result:
             return json.dumps({"cancelled": True})
         path = Path(result[0])
@@ -565,6 +617,11 @@ class MothApi:
 
 
 def main() -> int:
+    if "--moth-file-dialog" in sys.argv:
+        # Frozen-build dialog subprocess entry point (see _show_dialog).
+        from moth.file_dialog import main as dialog_main
+
+        return dialog_main(sys.argv)
     try:
         import webview
     except ImportError:
