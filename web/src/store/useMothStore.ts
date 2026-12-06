@@ -15,6 +15,7 @@ interface MothState {
   fileName: string
   currentFilePath: string | null
   filePaths: Record<string, string>
+  openedFiles: string[]
   projectPath: string | null
   projectName: string | null
   machineCode: BridgeInstruction[]
@@ -192,6 +193,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   fileName: 'main.asm',
   currentFilePath: null,
   filePaths: {},
+  openedFiles: [],
   projectPath: null,
   projectName: null,
   machineCode: [],
@@ -346,6 +348,7 @@ export const useMothStore = create<MothState>((set, get) => ({
         openTabs: s.openTabs.includes(name) ? s.openTabs : [...s.openTabs, name],
         currentFilePath: res.path ?? null,
         filePaths: res.path ? { ...s.filePaths, [name]: res.path } : s.filePaths,
+        openedFiles: s.openedFiles.includes(name) ? s.openedFiles : [...s.openedFiles, name],
         breakpoints: [],
         consoleLines: [...s.consoleLines, `Opened ${name}.`],
       }))
@@ -407,6 +410,7 @@ export const useMothStore = create<MothState>((set, get) => ({
       set({
         files,
         filePaths,
+        openedFiles: Object.keys(files),
         projectPath: res.path ?? null,
         projectName: res.name ?? null,
         fileName: activeKey,

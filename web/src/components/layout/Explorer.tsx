@@ -5,11 +5,10 @@ import { CodeOutline } from '../editor/CodeOutline'
 
 type Node = { type: 'file' | 'folder'; name: string; children?: Node[]; open?: boolean }
 
-const initialTree: Node[] = [
-  { type: 'file', name: 'main.asm' },
-  { type: 'file', name: 'utils.asm' },
-  { type: 'file', name: 'moth.config.json' },
-]
+// Explorer starts empty: the seeded demo files stay hidden until opened
+// from disk, so a fresh launch shows no files at all.
+const initialTree: Node[] = []
+const DEMO_SEED_FILES = new Set(['main.asm', 'utils.asm', 'moth.config.json'])
 
 function iconFor(name: string) {
   if (name.endsWith('.json')) return FileJson
@@ -64,9 +63,36 @@ export function Explorer({ width }: { width?: number }) {
   const projectPath = useMothStore((s) => s.projectPath)
   const projectName = useMothStore((s) => s.projectName)
   const projectFiles = useMothStore((s) => s.files)
+  const openedFiles = useMothStore((s) => s.openedFiles)
   const openProjectFolder = useMothStore((s) => s.openProjectFolder)
   const [closedFolders, setClosedFolders] = useState<Set<string>>(new Set())
   const [projectOpen, setProjectOpen] = useState(true)
+
+  // Keep the tree in sync with the store's file map: a file opened from
+  // disk (Open File) must show up in Explorer. The seeded demo files stay
+  // hidden unless explicitly opened from disk, so Explorer starts empty.
+  useEffect(() => {
+    if (projectPath) return
+    setTree((prev) => {
+      const existing = new Set<string>()
+      const collect = (nodes: Node[]): void => {
+        for (const node of nodes) {
+          existing.add(node.name)
+          if (node.children) collect(node.children)
+        }
+      }
+      collect(prev)
+      const missing = Object.keys(projectFiles).filter(
+        (name) =>
+          !name.includes('/') &&
+          !existing.has(name) &&
+          (!DEMO_SEED_FILES.has(name) || openedFiles.includes(name)),
+      )
+      return missing.length > 0
+        ? [...prev, ...missing.map((name) => ({ type: 'file', name }) as Node)]
+        : prev
+    })
+  }, [projectFiles, projectPath, openedFiles])
   const [tree, setTree] = useState<Node[]>(initialTree)
   const [hoverActions, setHoverActions] = useState(false)
   const [menu, setMenu] = useState<{ x: number; y: number; target?: string } | null>(null)
@@ -102,7 +128,20 @@ export function Explorer({ width }: { width?: number }) {
     setMenu(null)
   }
 
-  const refresh = () => { setTree([...initialTree.map(n => ({...n}))]); setMenu(null) }
+  const refresh = () => {
+    if (!projectPath) {
+      setTree(
+        buildTree(
+          Object.keys(projectFiles).filter(
+            (name) =>
+              !name.includes('/') &&
+              (!DEMO_SEED_FILES.has(name) || openedFiles.includes(name)),
+          ),
+        ),
+      )
+    }
+    setMenu(null)
+  }
 
   const startRename = (name: string) => {
     setRenaming(name)
@@ -239,6 +278,15 @@ export function Explorer({ width }: { width?: number }) {
               }
               return renderFile(node.name, 0)
             })}
+          </div>
+        )}
+        {displayTree.length === 0 && (
+          <div className="px-3 py-6 text-center text-[11px] leading-5 text-[#6f7b77]">
+            No files yet.
+            <br />
+            Open a file (Ctrl+O)
+            <br />
+            or a project folder (Ctrl+Shift+O).
           </div>
         )}
       </div>
