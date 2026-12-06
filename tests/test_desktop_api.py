@@ -186,6 +186,70 @@ def test_syscall_inputs_are_consumed():
     assert snap["output"] == "42"
 
 
+def test_run_waits_for_input_and_resumes_after_submit():
+    api = MothApi()
+    source = "\n".join(
+        [
+            "        .text",
+            "main:   li $v0, 5",
+            "        syscall",
+            "        move $a0, $v0",
+            "        li $v0, 1",
+            "        syscall",
+            "        li $v0, 10",
+            "        syscall",
+        ]
+    )
+    assert json.loads(api.assemble(source))["errors"] == []
+
+    json.loads(api.run())
+    waiting = _wait_for_run(api)
+
+    assert waiting["status"] == "input"
+    assert waiting["waitingForInput"] is True
+    assert waiting["inputService"] == 5
+    assert waiting["output"] == ""
+
+    submitted = json.loads(api.submitInput(42))
+    assert submitted["waitingForInput"] is False
+
+    json.loads(api.run())
+    snap = _wait_for_run(api)
+
+    assert snap["status"] == "finished"
+    assert snap["output"] == "42"
+    assert snap["waitingForInput"] is False
+
+
+def test_step_waits_for_input_then_retries_syscall():
+    api = MothApi()
+    source = "\n".join(
+        [
+            "        .text",
+            "main:   li $v0, 5",
+            "        syscall",
+            "        li $v0, 10",
+            "        syscall",
+        ]
+    )
+    assert json.loads(api.assemble(source))["errors"] == []
+    json.loads(api.step())  # li $v0, 5
+
+    waiting = json.loads(api.step())  # syscall with no input queued
+
+    assert waiting["status"] == "input"
+    assert waiting["waitingForInput"] is True
+    assert waiting["inputService"] == 5
+    assert waiting["pc"] == 0x00400004
+
+    json.loads(api.submitInput(7))
+    retried = json.loads(api.step())
+
+    assert retried["status"] == "step"
+    assert retried["registers"]["$v0"] == 7
+    assert retried["pc"] == 0x00400008
+
+
 def test_save_file_writes_to_disk(tmp_path):
     api = MothApi()
     target = tmp_path / "prog.asm"

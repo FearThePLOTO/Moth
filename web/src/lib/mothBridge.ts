@@ -22,6 +22,10 @@ export interface BridgeSnapshot {
   memory: { address: number; bytes: number[] }[]
   /** One terminal line per instruction executed since the previous call. */
   trace?: string[]
+  /** True when execution paused waiting for a read-syscall value. */
+  waitingForInput?: boolean
+  /** Syscall service waiting for input: 5=int, 8=string, 12=char. */
+  inputService?: number | null
 }
 
 export interface BridgeInstruction {
@@ -75,6 +79,7 @@ interface BridgeObject {
   run: () => Promise<BridgeSnapshot | string>
   runWithoutDebugging: () => Promise<BridgeSnapshot | string>
   stop: () => Promise<BridgeSnapshot | string>
+  submitInput: (value: number | string) => Promise<BridgeSnapshot | string>
   getState?: () => Promise<BridgeSnapshot | string>
   toggleBreakpoint: (line: number) => Promise<BridgeSnapshot | string>
   openFile: () => Promise<BridgeFileResult | string>
@@ -92,6 +97,7 @@ interface PywebviewApi {
   run: () => Promise<string>
   runWithoutDebugging: () => Promise<string>
   stop: () => Promise<string>
+  submitInput: (value: number | string) => Promise<string>
   getState: () => Promise<string>
   toggleBreakpoint: (line: number) => Promise<string>
   openFile: () => Promise<string>
@@ -216,6 +222,7 @@ export async function initBridge(): Promise<boolean> {
           run: () => pyApi.run(),
           runWithoutDebugging: () => pyApi.runWithoutDebugging(),
           stop: () => pyApi.stop(),
+          submitInput: (value) => pyApi.submitInput(value),
           getState: () => pyApi.getState(),
           toggleBreakpoint: (line) => pyApi.toggleBreakpoint(line),
           openFile: () => pyApi.openFile(),
@@ -243,6 +250,7 @@ export async function initBridge(): Promise<boolean> {
         run: () => channel.invoke('mothBridge', 'run') as Promise<BridgeSnapshot>,
         runWithoutDebugging: () => channel.invoke('mothBridge', 'runWithoutDebugging') as Promise<BridgeSnapshot>,
         stop: () => channel.invoke('mothBridge', 'stop') as Promise<BridgeSnapshot>,
+        submitInput: (value) => channel.invoke('mothBridge', 'submitInput', value) as Promise<BridgeSnapshot>,
         getState: () => channel.invoke('mothBridge', 'getState') as Promise<BridgeSnapshot>,
         toggleBreakpoint: (line) => channel.invoke('mothBridge', 'toggleBreakpoint', line) as Promise<BridgeSnapshot>,
         openFile: () => channel.invoke('mothBridge', 'openFile') as Promise<BridgeFileResult>,
@@ -309,6 +317,15 @@ export async function bridgeStop(): Promise<BridgeSnapshot | null> {
   if (!bridgeObject?.stop) return null
   try {
     return asSnapshot(await bridgeObject.stop())
+  } catch {
+    return null
+  }
+}
+
+export async function bridgeSubmitInput(value: number | string): Promise<BridgeSnapshot | null> {
+  if (!bridgeObject?.submitInput) return null
+  try {
+    return asSnapshot(await bridgeObject.submitInput(value))
   } catch {
     return null
   }

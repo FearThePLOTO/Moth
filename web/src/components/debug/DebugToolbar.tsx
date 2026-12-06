@@ -8,6 +8,12 @@ export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
   const toggleDebugSection = useMothStore((s) => s.toggleDebugSection)
   const programInput = useMothStore((s) => s.programInput)
   const setProgramInput = useMothStore((s) => s.setProgramInput)
+  const waitingForInput = useMothStore((s) => s.waitingForInput)
+  const inputService = useMothStore((s) => s.inputService)
+  const pendingInput = useMothStore((s) => s.pendingInput)
+  const setPendingInput = useMothStore((s) => s.setPendingInput)
+  const submitInput = useMothStore((s) => s.submitInput)
+  const inputLabel = inputService === 5 ? 'an integer' : inputService === 8 ? 'a line of text' : inputService === 12 ? 'a character' : 'a value'
 
   const btnBase =
     'px-2.5 py-1.5 rounded-md border text-[12px] flex items-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-[var(--line)]'
@@ -91,6 +97,30 @@ export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
           Applied on the next Assemble / Run.
         </div>
       </div>
+
+      {waitingForInput && (
+        <div className="rounded-md border border-[#2d3f2c] bg-[#121a13] p-2">
+          <div className="text-[11px] text-[#eaffea] mb-1.5">
+            Program is waiting for {inputLabel}:
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              autoFocus
+              value={pendingInput}
+              onChange={(e) => setPendingInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') submitInput() }}
+              placeholder="Type a value, then Enter"
+              className="flex-1 min-w-0 mono text-[12px] bg-[#0d0f0f] border border-[var(--line)] rounded px-2 py-1.5 text-[var(--text)] placeholder:text-[#55605c] focus:outline-none focus:border-[#2f6a3a]"
+            />
+            <button
+              onClick={submitInput}
+              className="px-2.5 py-1.5 rounded-md border text-[12px] text-[var(--green)] border-[#2f4a30] bg-[#121a13] hover:bg-[#182418]"
+            >
+              Send
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

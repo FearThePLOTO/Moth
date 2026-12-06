@@ -126,6 +126,7 @@ class MothApi:
         self._stop_requested = threading.Event()
         self._run_thread: threading.Thread | None = None
         self._last_run: dict | None = None
+        self._waiting_for_input = False
 
     def _run_active(self) -> bool:
         return self._run_thread is not None and self._run_thread.is_alive()
@@ -148,6 +149,8 @@ class MothApi:
                 "breakpoints": [],
                 "memory": [],
                 "trace": [],
+                "waitingForInput": False,
+                "inputService": None,
             }
         registers = {
             name: dbg.state.read_reg(REGISTER_NAME_TO_NUMBER[name])
@@ -168,7 +171,21 @@ class MothApi:
             "breakpoints": sorted(dbg.breakpoints),
             "memory": self._memory_rows(dbg),
             "trace": list(self._trace),
+            "waitingForInput": self._waiting_for_input,
+            "inputService": (
+                dbg.state.read_reg(REGISTER_NAME_TO_NUMBER["$v0"])
+                if self._waiting_for_input
+                else None
+            ),
         }
+
+    @staticmethod
+    def _input_needed(dbg: Debugger, error_text: str | None) -> bool:
+        """True when execution stopped only because a read syscall needs input."""
+        if not error_text or "No more input available" not in error_text:
+            return False
+        service = dbg.state.read_reg(REGISTER_NAME_TO_NUMBER["$v0"])
+        return service in (5, 8, 12)
 
     @staticmethod
     def _memory_rows(dbg: Debugger) -> list[dict]:
@@ -258,6 +275,7 @@ class MothApi:
                 )
             self._trace = []
             self._last_run = None
+            self._waiting_for_input = False
             clean_inputs = [
                 item if isinstance(item, (int, str)) else str(item) for item in (inputs or [])
             ]
@@ -296,6 +314,7 @@ class MothApi:
                 return json.dumps(self._snapshot("running", steps=self._executed_steps))
             self._trace = []
             self._last_run = None
+            self._waiting_for_input = False
             if self._debugger is not None:
                 self._debugger.reset()
             return json.dumps(self._snapshot())
@@ -308,6 +327,9 @@ class MothApi:
             with self._tracing(dbg):
                 event = dbg.step()
             error = str(event.error) if event.error is not None else None
+            if self._input_needed(dbg, error):
+                self._waiting_for_input = True
+                return json.dumps(self._snapshot("input", None, event.steps))
             return json.dumps(self._snapshot(event.reason, error, event.steps))
 
     # JavaScript-friendly alias: step into a jal instead of over it.
@@ -323,6 +345,9 @@ class MothApi:
                 with self._tracing(dbg):
                     event = dbg.step()
                 error = str(event.error) if event.error is not None else None
+                if self._input_needed(dbg, error):
+                    self._waiting_for_input = True
+                    return json.dumps(self._snapshot("input", None, event.steps))
                 return json.dumps(self._snapshot(event.reason, error, event.steps))
             return_address = dbg.call_stack[-1].return_address
             target_depth = len(dbg.call_stack) - 1
@@ -345,6 +370,9 @@ class MothApi:
                         break
                     if dbg.pc == return_address and len(dbg.call_stack) <= target_depth:
                         break
+            if self._input_needed(dbg, error_text):
+                self._waiting_for_input = True
+                return json.dumps(self._snapshot("input", None, steps))
             return json.dumps(self._snapshot(reason, error_text, steps))
 
     def stepOver(self) -> str:
@@ -355,6 +383,9 @@ class MothApi:
             with self._tracing(dbg):
                 event = dbg.step_over()
             error = str(event.error) if event.error is not None else None
+            if self._input_needed(dbg, error):
+                self._waiting_for_input = True
+                return json.dumps(self._snapshot("input", None, event.steps))
             return json.dumps(self._snapshot(event.reason, error, event.steps))
 
     def _execute_run(self, ignore_breakpoints: bool) -> None:
@@ -385,11 +416,16 @@ class MothApi:
                 "error": None,
             }
         elif event is not None:
-            self._last_run = {
-                "status": event.reason,
-                "steps": event.steps,
-                "error": str(event.error) if event.error is not None else None,
-            }
+            event_error = str(event.error) if event.error is not None else None
+            if self._input_needed(dbg, event_error):
+                self._waiting_for_input = True
+                self._last_run = {"status": "input", "steps": event.steps, "error": None}
+            else:
+                self._last_run = {
+                    "status": event.reason,
+                    "steps": event.steps,
+                    "error": event_error,
+                }
         else:
             self._last_run = {"status": "error", "steps": self._executed_steps, "error": error_text}
 
@@ -432,6 +468,24 @@ class MothApi:
         if self._run_active():
             return json.dumps(self._snapshot("running", steps=self._executed_steps))
         return json.dumps(self._snapshot())
+
+    def submitInput(self, value) -> str:
+        """Feed one typed value to the read syscall that is waiting for it.
+
+        The failed read left the PC on the syscall instruction, so the next
+        Run/Step simply retries it and consumes this queued value first.
+        """
+        with self._lock:
+            dbg = self._debugger
+            if dbg is None or not self._waiting_for_input:
+                return json.dumps(self._snapshot())
+            self._waiting_for_input = False
+            self._trace = []
+            self._last_run = None
+            if isinstance(value, bool) or not isinstance(value, (int, str)):
+                value = str(value)
+            dbg.interpreter.inputs.append(value)
+            return json.dumps(self._snapshot("paused"))
 
     def toggleBreakpoint(self, line: int) -> str:
         with self._lock:

@@ -9,6 +9,12 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
   const lines = useMothStore((s) => s.consoleLines)
   const toggleTerminal = useMothStore((s) => s.toggleTerminal)
   const toggleTerminalMax = useMothStore((s) => s.toggleTerminalMax)
+  const waitingForInput = useMothStore((s) => s.waitingForInput)
+  const inputService = useMothStore((s) => s.inputService)
+  const pendingInput = useMothStore((s) => s.pendingInput)
+  const setPendingInput = useMothStore((s) => s.setPendingInput)
+  const submitInput = useMothStore((s) => s.submitInput)
+  const inputLabel = inputService === 5 ? 'integer' : inputService === 8 ? 'text' : inputService === 12 ? 'character' : 'value'
   const [tab, setTab] = useState<Tab>('TERMINAL')
   const ref = useRef<HTMLDivElement | null>(null)
 
@@ -55,6 +61,28 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
           )
         })}
       </div>
+      {waitingForInput && (
+        <form
+          onSubmit={(e) => { e.preventDefault(); submitInput() }}
+          className="border-t border-[var(--line)] shrink-0 flex items-center gap-2 px-3 h-[38px] bg-[#0d0f0f]"
+        >
+          <span className="mono text-[12px] text-[var(--accent)]">&gt;</span>
+          <span className="mono text-[11px] text-[var(--muted)] shrink-0">Enter {inputLabel}:</span>
+          <input
+            autoFocus
+            value={pendingInput}
+            onChange={(e) => setPendingInput(e.target.value)}
+            placeholder="Type a value, then Enter"
+            className="flex-1 min-w-0 mono text-[12px] bg-transparent text-[var(--text)] placeholder:text-[#55605c] focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="px-2.5 py-1 rounded-md border text-[12px] text-[var(--green)] border-[#2f4a30] bg-[#121a13] hover:bg-[#182418] shrink-0"
+          >
+            Send
+          </button>
+        </form>
+      )}
     </section>
   )
 }

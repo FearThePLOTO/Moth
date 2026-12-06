@@ -5,7 +5,7 @@ import type { MemoryRow, RegisterName, Registers, RunStatus, StepInfo } from '..
 import {
   bridgeAssemble, bridgeAvailable, bridgeGetState, bridgeOpenFile, bridgeOpenFolder, bridgeReset, bridgeRun,
   bridgeRunWithoutDebugging, bridgeSaveFile, bridgeStepInto, bridgeStepOut, bridgeStepOver,
-  bridgeStop, bridgeToggleBreakpoint,
+  bridgeStop, bridgeSubmitInput, bridgeToggleBreakpoint,
   getBridgeInstructions, initBridge, takeBridgeOutputDelta,
   type BridgeInstruction, type BridgeSnapshot,
 } from '../lib/mothBridge'
@@ -19,6 +19,9 @@ interface MothState {
   projectPath: string | null
   projectName: string | null
   machineCode: BridgeInstruction[]
+  waitingForInput: boolean
+  inputService: number | null
+  pendingInput: string
   programInput: string
   files: Record<string, string>
   openTabs: string[]
@@ -57,6 +60,8 @@ interface MothState {
   setCode: (code: string) => void
   setFileName: (name: string) => void
   setProgramInput: (value: string) => void
+  setPendingInput: (value: string) => void
+  submitInput: () => void
   openFileDialog: () => void
   openProjectFolder: () => void
   saveToDisk: (saveAs?: boolean) => void
@@ -197,6 +202,9 @@ export const useMothStore = create<MothState>((set, get) => ({
   projectPath: null,
   projectName: null,
   machineCode: [],
+  waitingForInput: false,
+  inputService: null,
+  pendingInput: '',
   programInput: '',
   files: initialFiles,
   openTabs: ['main.asm'],
@@ -245,6 +253,7 @@ export const useMothStore = create<MothState>((set, get) => ({
     return { fileName: name, files: { ...files, [name]: code }, code, openTabs, currentFilePath }
   }),
   setProgramInput: (value) => set({ programInput: value }),
+  setPendingInput: (value) => set({ pendingInput: value }),
   createFile: () => set((s) => {
     const base = 'untitled'
     let i = 1
@@ -554,6 +563,35 @@ export const useMothStore = create<MothState>((set, get) => ({
     }
   },
 
+  submitInput: () => {
+    if (!bridgeAvailable() || !get().waitingForInput) return
+    const raw = get().pendingInput
+    let value: number | string
+    if (get().inputService === 5) {
+      const trimmed = raw.trim()
+      const n = Number(trimmed)
+      if (trimmed === '' || !Number.isFinite(n)) {
+        get().setStatusMessage('Enter an integer value.')
+        return
+      }
+      value = Math.trunc(n)
+    } else {
+      if (raw === '') {
+        get().setStatusMessage('Enter a value.')
+        return
+      }
+      value = raw
+    }
+    const resumeRun = waitingResumeRun
+    void (async () => {
+      await bridgeSubmitInput(value)
+      set({ waitingForInput: false, inputService: null, pendingInput: '' })
+      // If we were in a Run, continue it; the queued value is consumed by
+      // retrying the waiting syscall. After a Step, the next Step retries it.
+      if (resumeRun) void runBridgeMode(false)
+    })()
+  },
+
   toggleExplorer: () => set((s) => ({ showExplorer: !s.showExplorer })),
   // Master right-panel toggle (Header / Ctrl+Alt+B): if any section is visible
   // hide both; otherwise show both.
@@ -589,6 +627,7 @@ const REGISTER_KEYS: RegisterName[] = [
 
 let assembledSource: string | null = null
 let assembledInputsKey: string | null = null
+let waitingResumeRun = false
 
 function bridgeRunStatus(status: string): RunStatus {
   switch (status) {
@@ -596,6 +635,7 @@ function bridgeRunStatus(status: string): RunStatus {
     case 'error': return 'error'
     case 'ready': return 'ready'
     case 'running': return 'running'
+    case 'input': return 'paused'
     case 'stopped': return 'paused'
     case 'no-program': return 'ready'
     default: return 'paused'
@@ -633,6 +673,11 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
   const outLines = delta ? delta.split('\n').filter((l) => l.length > 0).map((l) => `> ${l}`) : []
   const errLines = snapshot.error ? [`Error: ${snapshot.error}`] : []
   const instructions = getBridgeInstructions()
+  if (snapshot.waitingForInput) {
+    waitingResumeRun = mode === 'run'
+  } else if (mode === 'run' || mode === 'reset' || mode === 'assemble') {
+    waitingResumeRun = false
+  }
   useMothStore.setState((prev) => {
     const nextRegs = { ...prev.registers }
     for (const k of REGISTER_KEYS) {
@@ -672,6 +717,9 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
       stepIndex: isReset ? 0 : prev.stepIndex + Math.max(taken, mode === 'step' ? 1 : 0),
       cycles: isReset ? 0 : prev.cycles + Math.max(taken, mode === 'step' ? 1 : 0),
       status: bridgeRunStatus(snapshot.status),
+      waitingForInput: !!snapshot.waitingForInput,
+      inputService: snapshot.inputService ?? null,
+      pendingInput: snapshot.waitingForInput ? prev.pendingInput : '',
     }
   })
 }
