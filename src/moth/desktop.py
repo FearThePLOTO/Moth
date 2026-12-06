@@ -541,11 +541,14 @@ class MothApi:
             src_dir = str(Path(__file__).resolve().parents[1])
             existing = env.get("PYTHONPATH", "")
             env["PYTHONPATH"] = src_dir + (os.pathsep + existing if existing else "")
-        proc = subprocess.run(args, capture_output=True, text=True, env=env)
+        proc = subprocess.run(args, capture_output=True, env=env)
         if proc.returncode != 0:
             # Subprocess unavailable (e.g. no Tkinter): try pywebview itself.
             return window.create_file_dialog(dialog_type, **kwargs)
-        lines = proc.stdout.strip().splitlines()
+        stdout = proc.stdout
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", errors="replace")
+        lines = stdout.strip().splitlines()
         path = lines[-1].strip() if lines else ""
         return (path,) if path else None
 

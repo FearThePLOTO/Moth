@@ -271,11 +271,13 @@ def test_show_dialog_uses_subprocess(monkeypatch):
 
     def fake_run(args, **kwargs):
         seen["args"] = args
-        return subprocess.CompletedProcess(args, 0, stdout="/tmp/prog.asm\n", stderr="")
+        return subprocess.CompletedProcess(
+            args, 0, stdout="/tmp/مجلد/prog.asm\n".encode(), stderr=b""
+        )
 
     monkeypatch.setattr("moth.desktop.subprocess.run", fake_run)
 
-    assert api._show_dialog(10) == ("/tmp/prog.asm",)
+    assert api._show_dialog(10) == ("/tmp/مجلد/prog.asm",)
     assert "open" in seen["args"]
 
     monkeypatch.setattr(

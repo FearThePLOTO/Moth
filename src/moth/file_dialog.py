@@ -66,7 +66,10 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         root.destroy()
     if result:
-        print(result, flush=True)
+        # Write UTF-8 bytes explicitly: Windows consoles default to cp1252,
+        # which cannot encode paths containing e.g. Arabic characters.
+        sys.stdout.buffer.write((result + "\n").encode("utf-8"))
+        sys.stdout.buffer.flush()
     return 0
 
 
