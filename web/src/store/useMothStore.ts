@@ -1,0 +1,373 @@
+import { create } from 'zustand'
+import { sampleProgram } from '../data/sampleProgram'
+import { demoSteps, makeInitialMemory, makeInitialRegisters } from '../lib/demoSimulator'
+import type { MemoryRow, Registers, RunStatus, StepInfo } from '../types/moth'
+
+interface MothState {
+  code: string
+  fileName: string
+  files: Record<string, string>
+  openTabs: string[]
+  status: RunStatus
+  pc: number
+  currentLine: number | null
+  currentInstruction: string
+  registers: Registers
+  memory: MemoryRow[]
+  consoleLines: string[]
+  changedRegs: string[]
+  stepIndex: number
+  cycles: number
+  showExplorer: boolean
+  showRightPanel: boolean
+  showTerminal: boolean
+  terminalMaximized: boolean
+  breakpoints: number[]
+  showDebugSection: boolean
+  showRegsMemSection: boolean
+  leftView: 'explorer' | 'search'
+  revealRequest: { file: string; line: number; nonce: number } | null
+  searchHighlight: { query: string; caseSensitive: boolean; wholeWord: boolean; useRegex: boolean } | null
+  searchMode: 'find' | 'replace'
+  statusMessage: string | null
+  showShortcutsHelp: boolean
+  // Editor display settings (zoom/wrap/line numbers/minimap/centered/fullscreen)
+  editorFontSize: number
+  editorWordWrap: boolean
+  editorShowLineNumbers: boolean
+  editorShowMinimap: boolean
+  editorCenteredLayout: boolean
+  editorFullscreen: boolean
+  cursorLine: number
+  cursorColumn: number
+  setCode: (code: string) => void
+  setFileName: (name: string) => void
+  createFile: () => void
+  closeTab: (name: string) => void
+  closeActiveTab: () => void
+  setLeftView: (view: 'explorer' | 'search') => void
+  setSearchMode: (mode: 'find' | 'replace') => void
+  setStatusMessage: (msg: string | null) => void
+  setShowShortcutsHelp: (v: boolean) => void
+  toggleShortcutsHelp: () => void
+  requestReveal: (file: string, line: number) => void
+  setSearchHighlight: (h: { query: string; caseSensitive: boolean; wholeWord: boolean; useRegex: boolean } | null) => void
+  increaseFontSize: () => void
+  decreaseFontSize: () => void
+  resetFontSize: () => void
+  setEditorFontSize: (size: number) => void
+  toggleWordWrap: () => void
+  toggleLineNumbers: () => void
+  toggleMinimap: () => void
+  toggleCenteredLayout: () => void
+  toggleEditorFullscreen: () => void
+  setEditorFullscreen: (v: boolean) => void
+  setCursorPosition: (line: number, column: number) => void
+  reset: () => void
+  step: () => void
+  run: () => void
+  stop: () => void
+  toggleExplorer: () => void
+  toggleRightPanel: () => void
+  toggleTerminal: () => void
+  toggleTerminalMax: () => void
+  toggleBreakpoint: (line: number) => void
+  toggleDebugSection: () => void
+  toggleRegsMemSection: () => void
+}
+
+const initialConsole = [
+  'Moth IDE ready.',
+  'Theme: black / muted dark-green.',
+  'Load a MIPS program and press Run or Step.',
+]
+
+const initialFiles: Record<string, string> = {
+  'main.asm': sampleProgram,
+  'utils.asm': `# utils.asm\n# helper routines (demo)\n\nprint_int:\n    li $v0, 1\n    syscall\n    jr $ra\n`,
+  'moth.config.json': `{
+  "name": "moth-project",
+  "entry": "main.asm",
+  "theme": "black-green"
+}
+`,
+}
+
+function applyStep(regs: Registers, step: StepInfo): Registers {
+  const next = { ...regs }
+  for (const [k, v] of Object.entries(step.changes)) {
+    ;(next as any)[k] = v
+  }
+  return next
+}
+
+// --- Editor display settings (persisted separately from app layout) ---
+export const EDITOR_DEFAULT_FONT_SIZE = 15
+export const EDITOR_MIN_FONT_SIZE = 9
+export const EDITOR_MAX_FONT_SIZE = 28
+const EDITOR_SETTINGS_KEY = 'moth-editor-v1'
+
+export interface EditorSettings {
+  fontSize: number
+  wordWrap: boolean
+  showLineNumbers: boolean
+  showMinimap: boolean
+  centeredLayout: boolean
+}
+
+export const defaultEditorSettings: EditorSettings = {
+  fontSize: EDITOR_DEFAULT_FONT_SIZE,
+  wordWrap: false,
+  showLineNumbers: true,
+  showMinimap: true,
+  centeredLayout: false,
+}
+
+export function clampFontSize(n: number): number {
+  if (!Number.isFinite(n)) return EDITOR_DEFAULT_FONT_SIZE
+  return Math.min(EDITOR_MAX_FONT_SIZE, Math.max(EDITOR_MIN_FONT_SIZE, Math.round(n)))
+}
+
+export function loadEditorSettings(): EditorSettings {
+  try {
+    const raw = localStorage.getItem(EDITOR_SETTINGS_KEY)
+    if (!raw) return { ...defaultEditorSettings }
+    const p = JSON.parse(raw) as Partial<EditorSettings>
+    return {
+      fontSize: clampFontSize(p.fontSize ?? EDITOR_DEFAULT_FONT_SIZE),
+      wordWrap: !!p.wordWrap,
+      // Line numbers always start visible on load (toggle via View menu works per-session)
+      showLineNumbers: true,
+      showMinimap: p.showMinimap !== false,
+      // Centered layout always starts off so the editor is full-bleed
+      // edge-to-edge on launch; the CTR toggle still works per-session.
+      centeredLayout: false,
+    }
+  } catch {
+    return { ...defaultEditorSettings }
+  }
+}
+
+export function saveEditorSettings(s: EditorSettings) {
+  try {
+    localStorage.setItem(EDITOR_SETTINGS_KEY, JSON.stringify(s))
+  } catch { /* storage unavailable */ }
+}
+
+function editorSettingsFromState(s: { editorFontSize: number; editorWordWrap: boolean; editorShowLineNumbers: boolean; editorShowMinimap: boolean; editorCenteredLayout: boolean }): EditorSettings {
+  return {
+    fontSize: s.editorFontSize,
+    wordWrap: s.editorWordWrap,
+    showLineNumbers: s.editorShowLineNumbers,
+    showMinimap: s.editorShowMinimap,
+    centeredLayout: s.editorCenteredLayout,
+  }
+}
+
+const initialEditorSettings = loadEditorSettings()
+
+export const useMothStore = create<MothState>((set, get) => ({
+  code: initialFiles['main.asm'],
+  fileName: 'main.asm',
+  files: initialFiles,
+  openTabs: ['main.asm'],
+  status: 'ready',
+  pc: 0x00400000,
+  currentLine: null,
+  currentInstruction: '—',
+  registers: makeInitialRegisters(),
+  memory: makeInitialMemory(),
+  consoleLines: [...initialConsole],
+  changedRegs: [],
+  stepIndex: 0,
+  cycles: 0,
+  // Startup: only the code area is visible. Explorer, terminal and both
+  // right-panel sections start hidden and are opened independently from
+  // the activity bar (or edge drags / panel toggles).
+  showExplorer: false,
+  showRightPanel: false,
+  showTerminal: false,
+  terminalMaximized: false,
+  breakpoints: [],
+  showDebugSection: false,
+  showRegsMemSection: false,
+  leftView: 'explorer',
+  revealRequest: null,
+  searchHighlight: null,
+  searchMode: 'find',
+  statusMessage: null,
+  showShortcutsHelp: false,
+  editorFontSize: initialEditorSettings.fontSize,
+  editorWordWrap: initialEditorSettings.wordWrap,
+  editorShowLineNumbers: initialEditorSettings.showLineNumbers,
+  editorShowMinimap: initialEditorSettings.showMinimap,
+  editorCenteredLayout: initialEditorSettings.centeredLayout,
+  editorFullscreen: false,
+  cursorLine: 1,
+  cursorColumn: 1,
+
+  setCode: (code) => set((s) => ({ code, files: { ...s.files, [s.fileName]: code } })),
+  setFileName: (name) => set((s) => {
+    const files = { ...s.files, [s.fileName]: s.code }
+    const code = files[name] ?? `# ${name}\n`
+    const openTabs = s.openTabs.includes(name) ? s.openTabs : [...s.openTabs, name]
+    return { fileName: name, files: { ...files, [name]: code }, code, openTabs }
+  }),
+  createFile: () => set((s) => {
+    const base = 'untitled'
+    let i = 1
+    let name = `${base}-${i}.asm`
+    const existing = new Set([...Object.keys(s.files), ...s.openTabs])
+    while (existing.has(name)) { i += 1; name = `${base}-${i}.asm` }
+    const files = { ...s.files, [s.fileName]: s.code, [name]: '# New MIPS file\n' }
+    return { files, openTabs: [...s.openTabs, name], fileName: name, code: files[name], statusMessage: `Created ${name}` }
+  }),
+  closeTab: (name) => set((s) => {
+    const idx = s.openTabs.indexOf(name)
+    const openTabs = s.openTabs.filter((t) => t !== name)
+    const files = { ...s.files, [s.fileName]: s.code }
+    if (openTabs.length === 0) {
+      return { openTabs: [], fileName: '', code: '', files }
+    }
+    if (s.fileName !== name) return { openTabs, files }
+    const nextName = openTabs[Math.max(0, idx - 1)] ?? openTabs[0]
+    const code = files[nextName] ?? ''
+    return { openTabs, fileName: nextName, files: { ...files, [nextName]: code }, code }
+  }),
+  closeActiveTab: () => {
+    const { fileName, closeTab } = get()
+    if (fileName) closeTab(fileName)
+  },
+  setLeftView: (view) => set({ leftView: view, showExplorer: true }),
+  setSearchMode: (mode) => set({ searchMode: mode, leftView: 'search', showExplorer: true }),
+  setStatusMessage: (msg) => set({ statusMessage: msg }),
+  setShowShortcutsHelp: (v) => set({ showShortcutsHelp: v }),
+  toggleShortcutsHelp: () => set((s) => ({ showShortcutsHelp: !s.showShortcutsHelp })),
+  requestReveal: (file, line) => set((s) => ({
+    ...(() => {
+      const files = { ...s.files, [s.fileName]: s.code }
+      const code = files[file] ?? s.code
+      const openTabs = s.openTabs.includes(file) ? s.openTabs : [...s.openTabs, file]
+      return { files: { ...files, [file]: code }, fileName: file, code, openTabs }
+    })(),
+    revealRequest: { file, line, nonce: Date.now() },
+  })),
+  setSearchHighlight: (h) => set({ searchHighlight: h }),
+
+  setEditorFontSize: (size) => set((s) => {
+    const fontSize = clampFontSize(size)
+    const next = { ...editorSettingsFromState(s), fontSize }
+    saveEditorSettings(next)
+    return { editorFontSize: fontSize }
+  }),
+  increaseFontSize: () => get().setEditorFontSize(get().editorFontSize + 1),
+  decreaseFontSize: () => get().setEditorFontSize(get().editorFontSize - 1),
+  resetFontSize: () => get().setEditorFontSize(EDITOR_DEFAULT_FONT_SIZE),
+  toggleWordWrap: () => set((s) => {
+    const editorWordWrap = !s.editorWordWrap
+    saveEditorSettings({ ...editorSettingsFromState(s), wordWrap: editorWordWrap })
+    return { editorWordWrap }
+  }),
+  toggleLineNumbers: () => set((s) => {
+    const editorShowLineNumbers = !s.editorShowLineNumbers
+    saveEditorSettings({ ...editorSettingsFromState(s), showLineNumbers: editorShowLineNumbers })
+    return { editorShowLineNumbers }
+  }),
+  toggleMinimap: () => set((s) => {
+    const editorShowMinimap = !s.editorShowMinimap
+    saveEditorSettings({ ...editorSettingsFromState(s), showMinimap: editorShowMinimap })
+    return { editorShowMinimap }
+  }),
+  toggleCenteredLayout: () => set((s) => {
+    const editorCenteredLayout = !s.editorCenteredLayout
+    saveEditorSettings({ ...editorSettingsFromState(s), centeredLayout: editorCenteredLayout })
+    return { editorCenteredLayout }
+  }),
+  toggleEditorFullscreen: () => set((s) => ({ editorFullscreen: !s.editorFullscreen })),
+  setEditorFullscreen: (v) => set({ editorFullscreen: v }),
+  setCursorPosition: (line, column) => set({ cursorLine: line, cursorColumn: column }),
+
+  reset: () =>
+    set({
+      status: 'ready',
+      pc: 0x00400000,
+      currentLine: null,
+      currentInstruction: '—',
+      registers: makeInitialRegisters(),
+      memory: makeInitialMemory(),
+      consoleLines: [...initialConsole, 'State reset.'],
+      changedRegs: [],
+      stepIndex: 0,
+      cycles: 0,
+    }),
+
+  step: () => {
+    const { stepIndex, registers, consoleLines, cycles, status } = get()
+    if (status === 'finished') return
+    if (stepIndex >= demoSteps.length) {
+      set({ status: 'finished', consoleLines: [...consoleLines, 'Program finished.'] })
+      return
+    }
+    const s = demoSteps[stepIndex]
+    const nextRegs = applyStep(registers, s)
+    const changed = Object.keys(s.changes)
+    const lines = [...consoleLines, `[0x${s.pc.toString(16).padStart(8,'0')}] ${s.instruction}  ; ${s.note}`]
+    if (s.instruction === 'syscall' && s.note.includes('print_string')) {
+      lines.push('> Hello from Moth!')
+    }
+    if (s.instruction === 'syscall' && s.note.includes('exit')) {
+      lines.push('Program exited (syscall 10).')
+    }
+    const done = stepIndex + 1 >= demoSteps.length
+    set({
+      registers: nextRegs,
+      pc: nextRegs.PC,
+      currentLine: s.line,
+      currentInstruction: s.instruction,
+      consoleLines: lines,
+      changedRegs: changed,
+      stepIndex: stepIndex + 1,
+      cycles: cycles + 1,
+      status: done ? 'finished' : 'paused',
+    })
+  },
+
+  run: () => {
+    const runLoop = () => {
+      const { status, stepIndex } = get()
+      if (status === 'finished' || stepIndex >= demoSteps.length) {
+        set((s) => ({ status: 'finished', consoleLines: s.consoleLines.includes('Program finished.') ? s.consoleLines : [...s.consoleLines, 'Run complete.'] }))
+        return
+      }
+      get().step()
+      setTimeout(runLoop, 450)
+    }
+    set((s) => ({ status: 'running', consoleLines: [...s.consoleLines, 'Running...'] }))
+    setTimeout(runLoop, 200)
+  },
+
+  stop: () => {
+    const { status } = get()
+    if (status === 'running' || status === 'paused') {
+      set((s) => ({ status: 'paused', consoleLines: [...s.consoleLines, 'Paused.'] }))
+    }
+  },
+
+  toggleExplorer: () => set((s) => ({ showExplorer: !s.showExplorer })),
+  // Master right-panel toggle (Header / Ctrl+Alt+B): if any section is visible
+  // hide both; otherwise show both.
+  toggleRightPanel: () => set((s) => {
+    const anyVisible = s.showDebugSection || s.showRegsMemSection
+    return anyVisible
+      ? { showRightPanel: false, showDebugSection: false, showRegsMemSection: false }
+      : { showRightPanel: true, showDebugSection: true, showRegsMemSection: true }
+  }),
+  toggleTerminal: () => set((s) => ({ showTerminal: !s.showTerminal, terminalMaximized: false })),
+  toggleTerminalMax: () => set((s) => ({ showTerminal: true, terminalMaximized: !s.terminalMaximized })),
+  toggleBreakpoint: (line) => set((s) => ({
+    breakpoints: s.breakpoints.includes(line) ? s.breakpoints.filter((l) => l !== line) : [...s.breakpoints, line].sort((a,b)=>a-b),
+    consoleLines: s.breakpoints.includes(line) ? [...s.consoleLines, `Breakpoint removed at line ${line}.`] : [...s.consoleLines, `Breakpoint added at line ${line}.`],
+  })),
+  toggleDebugSection: () => set((s) => ({ showDebugSection: !s.showDebugSection, showRightPanel: true })),
+  toggleRegsMemSection: () => set((s) => ({ showRegsMemSection: !s.showRegsMemSection, showRightPanel: true })),
+}))

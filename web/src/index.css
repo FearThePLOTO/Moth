@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #0a0a0a;
+  --panel: #101111;
+  --panel-2: #141616;
+  --line: #232626;
+  --text: #eceee9;
+  --muted: #8ea097;
+  --accent: #5fae52;
+  --accent-soft: #2a3a2a;
+  --green: #6fbe63;
+  --yellow: #d7c46b;
+  --red: #c86b6b;
+  --cyan: #8ecf9b;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: #050606;
+  color: var(--text);
+  font-family: "Sora", system-ui, sans-serif;
+  font-size: 13px;
+  overflow: hidden;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#2a2f2a;border-radius:8px}::-webkit-scrollbar-track{background:#0c0d0d}
+
+/* Monaco current execution line */
+.moth-current-line { background: rgba(95, 174, 82, 0.12) !important; }
+.moth-current-line-margin { background: rgba(95, 174, 82, 0.18) !important; border-left: 2px solid #5fae52; }
+.moth-current-glyph { background: #5fae52; width: 8px !important; height: 8px !important; border-radius: 50%; margin-left: 5px; margin-top: 6px; }
+.moth-breakpoint-glyph { background: #c86b6b; width: 9px !important; height: 9px !important; border-radius: 50%; margin-left: 5px; margin-top: 6px; box-shadow: 0 0 0 2px rgba(200,107,107,0.18); }
+.monaco-editor .margin-view-overlays .cgmr { cursor: pointer; }
+.moth-search-hit { background: rgba(215, 196, 107, 0.28); outline: 1px solid rgba(215,196,107,0.35); border-radius: 2px; }
+
+/* Register/memory changed-value flash (amber = changed, green stays for active/PC) */
+@keyframes moth-value-flash {
+  0% { background: rgba(215, 196, 107, 0.38); }
+  100% { background: transparent; }
+}
+.moth-value-flash { animation: moth-value-flash 0.9s ease-out; border-radius: 3px; }

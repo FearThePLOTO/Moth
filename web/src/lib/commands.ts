@@ -1,0 +1,127 @@
+import { useMothStore } from '../store/useMothStore'
+
+export type CommandId =
+  | 'file.new' | 'file.open' | 'file.save' | 'file.saveAs' | 'file.closeTab'
+  | 'edit.undo' | 'edit.redo' | 'edit.find' | 'edit.replace'
+  | 'view.toggleExplorer' | 'view.toggleTerminal' | 'view.toggleRightPanel'
+  | 'view.zoomIn' | 'view.zoomOut' | 'view.resetZoom'
+  | 'view.toggleWordWrap' | 'view.toggleLineNumbers' | 'view.toggleMinimap' | 'view.toggleCenteredLayout' | 'view.toggleFullscreen'
+  | 'run.assemble' | 'run.run' | 'run.runNoDebug' | 'run.stop' | 'run.restart'
+  | 'debug.stepOver' | 'debug.stepInto' | 'debug.stepOut' | 'debug.toggleBreakpoint'
+  | 'help.shortcuts'
+
+export type Command = {
+  id: CommandId
+  label: string
+  category: 'File' | 'Edit' | 'View' | 'Run' | 'Debug' | 'Help'
+  shortcut?: string
+  enabled: boolean
+  run: () => void
+}
+
+export type CommandRegistry = {
+  commands: Command[]
+  get: (id: CommandId) => Command | undefined
+  run: (id: CommandId) => void
+}
+
+function isEditableTarget(target: EventTarget | null) {
+  const el = target as HTMLElement | null
+  if (!el) return false
+  const tag = el.tagName?.toLowerCase()
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return true
+  if (el.isContentEditable) return true
+  // Monaco uses textareas/inputs but also contenteditable areas; treat generic editable role as editable.
+  if (el.closest?.('.monaco-editor')) return true
+  return false
+}
+
+export function isTextEditingContext(target: EventTarget | null) {
+  return isEditableTarget(target)
+}
+
+export function useCommandRegistry(): CommandRegistry {
+  const createFile = useMothStore((s) => s.createFile)
+  const closeActiveTab = useMothStore((s) => s.closeActiveTab)
+  const fileName = useMothStore((s) => s.fileName)
+  const setSearchMode = useMothStore((s) => s.setSearchMode)
+  const toggleExplorer = useMothStore((s) => s.toggleExplorer)
+  const toggleTerminal = useMothStore((s) => s.toggleTerminal)
+  const toggleRightPanel = useMothStore((s) => s.toggleRightPanel)
+  const increaseFontSize = useMothStore((s) => s.increaseFontSize)
+  const decreaseFontSize = useMothStore((s) => s.decreaseFontSize)
+  const resetFontSize = useMothStore((s) => s.resetFontSize)
+  const toggleWordWrap = useMothStore((s) => s.toggleWordWrap)
+  const toggleLineNumbers = useMothStore((s) => s.toggleLineNumbers)
+  const toggleMinimap = useMothStore((s) => s.toggleMinimap)
+  const toggleCenteredLayout = useMothStore((s) => s.toggleCenteredLayout)
+  const toggleEditorFullscreen = useMothStore((s) => s.toggleEditorFullscreen)
+  const run = useMothStore((s) => s.run)
+  const step = useMothStore((s) => s.step)
+  const stop = useMothStore((s) => s.stop)
+  const reset = useMothStore((s) => s.reset)
+  const status = useMothStore((s) => s.status)
+  const currentLine = useMothStore((s) => s.currentLine)
+  const toggleBreakpoint = useMothStore((s) => s.toggleBreakpoint)
+  const setStatusMessage = useMothStore((s) => s.setStatusMessage)
+  const toggleShortcutsHelp = useMothStore((s) => s.toggleShortcutsHelp)
+
+  const notify = (msg: string) => {
+    setStatusMessage(msg)
+    window.clearTimeout((notify as any)._t)
+    ;(notify as any)._t = window.setTimeout(() => setStatusMessage(null), 2200)
+  }
+
+  const notReady = (what: string) => () => notify(`${what} is not available yet (web MVP / Phase 2).`)
+
+  const commands: Command[] = [
+    { id: 'file.new', label: 'New File', category: 'File', shortcut: 'Ctrl+N', enabled: true, run: () => { createFile(); notify('New file created.') } },
+    { id: 'file.open', label: 'Open File...', category: 'File', shortcut: 'Ctrl+O', enabled: false, run: notReady('Open File') },
+    { id: 'file.save', label: 'Save', category: 'File', shortcut: 'Ctrl+S', enabled: !!fileName, run: () => notify(fileName ? `Saved ${fileName} (demo state).` : 'No file to save.') },
+    { id: 'file.saveAs', label: 'Save As...', category: 'File', shortcut: 'Ctrl+Shift+S', enabled: false, run: notReady('Save As') },
+    { id: 'file.closeTab', label: 'Close Editor', category: 'File', shortcut: 'Ctrl+W', enabled: !!fileName, run: () => { closeActiveTab(); notify('Closed editor tab.') } },
+
+    { id: 'edit.undo', label: 'Undo', category: 'Edit', shortcut: 'Ctrl+Z', enabled: !!fileName, run: () => notify('Use editor undo (Ctrl+Z) inside the editor.') },
+    { id: 'edit.redo', label: 'Redo', category: 'Edit', shortcut: 'Ctrl+Y', enabled: !!fileName, run: () => notify('Use editor redo (Ctrl+Y) inside the editor.') },
+    { id: 'edit.find', label: 'Find', category: 'Edit', shortcut: 'Ctrl+F', enabled: true, run: () => { setSearchMode('find'); notify('Find opened.') } },
+    { id: 'edit.replace', label: 'Replace', category: 'Edit', shortcut: 'Ctrl+H', enabled: true, run: () => { setSearchMode('replace'); notify('Replace opened.') } },
+
+    { id: 'view.toggleExplorer', label: 'Toggle Explorer', category: 'View', shortcut: 'Ctrl+B', enabled: true, run: () => { toggleExplorer(); notify('Toggled explorer.') } },
+    { id: 'view.toggleTerminal', label: 'Toggle Terminal', category: 'View', shortcut: 'Ctrl+`', enabled: true, run: () => { toggleTerminal(); notify('Toggled terminal.') } },
+    { id: 'view.toggleRightPanel', label: 'Toggle Right Panel', category: 'View', shortcut: 'Ctrl+Alt+B', enabled: true, run: () => { toggleRightPanel(); notify('Toggled right panel.') } },
+    { id: 'view.zoomIn', label: 'Zoom In', category: 'View', shortcut: 'Ctrl+=', enabled: !!fileName, run: () => { increaseFontSize(); notify('Editor zoom in.') } },
+    { id: 'view.zoomOut', label: 'Zoom Out', category: 'View', shortcut: 'Ctrl+-', enabled: !!fileName, run: () => { decreaseFontSize(); notify('Editor zoom out.') } },
+    { id: 'view.resetZoom', label: 'Reset Zoom', category: 'View', shortcut: 'Ctrl+0', enabled: !!fileName, run: () => { resetFontSize(); notify('Editor zoom reset.') } },
+    { id: 'view.toggleWordWrap', label: 'Toggle Word Wrap', category: 'View', enabled: !!fileName, run: () => { toggleWordWrap(); notify('Toggled word wrap.') } },
+    { id: 'view.toggleLineNumbers', label: 'Toggle Line Numbers', category: 'View', enabled: !!fileName, run: () => { toggleLineNumbers(); notify('Toggled line numbers.') } },
+    { id: 'view.toggleMinimap', label: 'Toggle Minimap', category: 'View', enabled: !!fileName, run: () => { toggleMinimap(); notify('Toggled minimap.') } },
+    { id: 'view.toggleCenteredLayout', label: 'Toggle Centered Layout', category: 'View', enabled: !!fileName, run: () => { toggleCenteredLayout(); notify('Toggled centered layout.') } },
+    { id: 'view.toggleFullscreen', label: 'Toggle Full Screen Editor', category: 'View', enabled: true, run: () => { toggleEditorFullscreen(); notify('Toggled full screen editor.') } },
+
+    { id: 'run.assemble', label: 'Assemble', category: 'Run', shortcut: 'Ctrl+Shift+A', enabled: false, run: notReady('Assemble') },
+    { id: 'run.run', label: 'Run / Continue', category: 'Run', shortcut: 'F5', enabled: !!fileName && status !== 'finished' && status !== 'running', run: () => { run(); notify('Run started (demo).') } },
+    { id: 'run.runNoDebug', label: 'Run Without Debugging', category: 'Run', shortcut: 'Ctrl+F5', enabled: false, run: notReady('Run Without Debugging') },
+    { id: 'run.stop', label: 'Stop', category: 'Run', shortcut: 'Shift+F5', enabled: status === 'running' || status === 'paused', run: () => { stop(); notify('Execution paused/stopped.') } },
+    { id: 'run.restart', label: 'Restart', category: 'Run', shortcut: 'Ctrl+Shift+F5', enabled: !!fileName, run: () => { reset(); notify('Restarted (reset demo state).') } },
+
+    { id: 'debug.stepOver', label: 'Step Over', category: 'Debug', shortcut: 'F10', enabled: !!fileName && status !== 'finished' && status !== 'running', run: () => { step(); notify('Stepped (demo).') } },
+    { id: 'debug.stepInto', label: 'Step Into', category: 'Debug', shortcut: 'F11', enabled: false, run: notReady('Step Into') },
+    { id: 'debug.stepOut', label: 'Step Out', category: 'Debug', shortcut: 'Shift+F11', enabled: false, run: notReady('Step Out') },
+    { id: 'debug.toggleBreakpoint', label: 'Toggle Breakpoint', category: 'Debug', shortcut: 'F9', enabled: !!currentLine, run: () => {
+      if (!currentLine) { notify('No current line to toggle breakpoint.'); return }
+      toggleBreakpoint(currentLine); notify(`Toggled breakpoint at line ${currentLine}.`)
+    } },
+
+    { id: 'help.shortcuts', label: 'Keyboard Shortcuts', category: 'Help', shortcut: 'F1', enabled: true, run: () => { toggleShortcutsHelp() } },
+  ]
+
+  const get = (id: CommandId) => commands.find((c) => c.id === id)
+  const runCommand = (id: CommandId) => {
+    const cmd = get(id)
+    if (!cmd) return
+    if (!cmd.enabled) { notify(`${cmd.label} is disabled.`); return }
+    cmd.run()
+  }
+
+  return { commands, get, run: runCommand }
+}
