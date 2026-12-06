@@ -14,6 +14,7 @@ Build the frontend first (`pnpm --dir web run build`) so `web/dist` exists.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 from collections.abc import Iterator
@@ -34,6 +35,59 @@ else:
     DIST_DIR = REPO_ROOT / "web" / "dist"
 MAX_TRACE_LINES = 1000
 SP_REGISTER = REGISTER_NAME_TO_NUMBER["$sp"]
+
+PROJECT_EXTENSIONS = {".asm", ".s", ".mips", ".txt", ".json", ".md"}
+PROJECT_SKIP_DIRS = {
+    ".git",
+    ".idea",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "node_modules",
+    "dist",
+    "build",
+}
+MAX_PROJECT_FILES = 200
+MAX_PROJECT_FILE_BYTES = 512 * 1024
+MAX_PROJECT_DEPTH = 6
+
+
+def _scan_project_files(root: Path) -> list[dict]:
+    """List supported project files under root with their text content."""
+    files: list[dict] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        current = Path(dirpath)
+        try:
+            relative_dir = current.relative_to(root)
+        except ValueError:
+            continue
+        depth = 0 if str(relative_dir) == "." else len(relative_dir.parts)
+        dirnames[:] = sorted(
+            name for name in dirnames if name not in PROJECT_SKIP_DIRS and not name.startswith(".")
+        )
+        if depth >= MAX_PROJECT_DEPTH:
+            dirnames[:] = []
+        for filename in sorted(filenames):
+            if len(files) >= MAX_PROJECT_FILES:
+                return files
+            if Path(filename).suffix.lower() not in PROJECT_EXTENSIONS:
+                continue
+            path = current / filename
+            try:
+                if path.stat().st_size > MAX_PROJECT_FILE_BYTES:
+                    continue
+                content = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            files.append(
+                {
+                    "path": str(path),
+                    "relative": path.relative_to(root).as_posix(),
+                    "name": filename,
+                    "content": content,
+                }
+            )
+    return files
 
 
 class _RunStopped(Exception):
@@ -437,6 +491,23 @@ class MothApi:
         except OSError as exc:
             return json.dumps({"cancelled": True, "error": str(exc)})
         return json.dumps({"path": str(target), "name": target.name})
+
+    def openFolder(self) -> str:
+        if self._window is None:
+            return json.dumps({"cancelled": True})
+        import webview
+
+        result = self._window.create_file_dialog(webview.FOLDER_DIALOG)
+        if not result:
+            return json.dumps({"cancelled": True})
+        path = Path(result[0])
+        return json.dumps(
+            {
+                "path": str(path),
+                "name": path.name or str(path),
+                "files": _scan_project_files(path),
+            }
+        )
 
 
 def main() -> int:

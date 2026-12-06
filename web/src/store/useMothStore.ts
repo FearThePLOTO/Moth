@@ -3,17 +3,21 @@ import { sampleProgram } from '../data/sampleProgram'
 import { demoSteps, makeInitialMemory, makeInitialRegisters } from '../lib/demoSimulator'
 import type { MemoryRow, RegisterName, Registers, RunStatus, StepInfo } from '../types/moth'
 import {
-  bridgeAssemble, bridgeAvailable, bridgeGetState, bridgeOpenFile, bridgeReset, bridgeRun,
+  bridgeAssemble, bridgeAvailable, bridgeGetState, bridgeOpenFile, bridgeOpenFolder, bridgeReset, bridgeRun,
   bridgeRunWithoutDebugging, bridgeSaveFile, bridgeStepInto, bridgeStepOut, bridgeStepOver,
   bridgeStop, bridgeToggleBreakpoint,
   getBridgeInstructions, initBridge, takeBridgeOutputDelta,
-  type BridgeSnapshot,
+  type BridgeInstruction, type BridgeSnapshot,
 } from '../lib/mothBridge'
 
 interface MothState {
   code: string
   fileName: string
   currentFilePath: string | null
+  filePaths: Record<string, string>
+  projectPath: string | null
+  projectName: string | null
+  machineCode: BridgeInstruction[]
   programInput: string
   files: Record<string, string>
   openTabs: string[]
@@ -53,6 +57,7 @@ interface MothState {
   setFileName: (name: string) => void
   setProgramInput: (value: string) => void
   openFileDialog: () => void
+  openProjectFolder: () => void
   saveToDisk: (saveAs?: boolean) => void
   createFile: () => void
   closeTab: (name: string) => void
@@ -186,6 +191,10 @@ export const useMothStore = create<MothState>((set, get) => ({
   code: initialFiles['main.asm'],
   fileName: 'main.asm',
   currentFilePath: null,
+  filePaths: {},
+  projectPath: null,
+  projectName: null,
+  machineCode: [],
   programInput: '',
   files: initialFiles,
   openTabs: ['main.asm'],
@@ -230,7 +239,7 @@ export const useMothStore = create<MothState>((set, get) => ({
     const code = files[name] ?? `# ${name}\n`
     const openTabs = s.openTabs.includes(name) ? s.openTabs : [...s.openTabs, name]
     const base = s.currentFilePath?.split(/[/\\]/).pop()
-    const currentFilePath = base === name ? s.currentFilePath : null
+    const currentFilePath = s.filePaths[name] ?? (base === name ? s.currentFilePath : null)
     return { fileName: name, files: { ...files, [name]: code }, code, openTabs, currentFilePath }
   }),
   setProgramInput: (value) => set({ programInput: value }),
@@ -248,12 +257,12 @@ export const useMothStore = create<MothState>((set, get) => ({
     const openTabs = s.openTabs.filter((t) => t !== name)
     const files = { ...s.files, [s.fileName]: s.code }
     if (openTabs.length === 0) {
-      return { openTabs: [], fileName: '', code: '', files }
+      return { openTabs: [], fileName: '', code: '', files, currentFilePath: null }
     }
     if (s.fileName !== name) return { openTabs, files }
     const nextName = openTabs[Math.max(0, idx - 1)] ?? openTabs[0]
     const code = files[nextName] ?? ''
-    return { openTabs, fileName: nextName, files: { ...files, [nextName]: code }, code }
+    return { openTabs, fileName: nextName, files: { ...files, [nextName]: code }, code, currentFilePath: s.filePaths[nextName] ?? null }
   }),
   closeActiveTab: () => {
     const { fileName, closeTab } = get()
@@ -269,7 +278,7 @@ export const useMothStore = create<MothState>((set, get) => ({
       const files = { ...s.files, [s.fileName]: s.code }
       const code = files[file] ?? s.code
       const openTabs = s.openTabs.includes(file) ? s.openTabs : [...s.openTabs, file]
-      return { files: { ...files, [file]: code }, fileName: file, code, openTabs }
+      return { files: { ...files, [file]: code }, fileName: file, code, openTabs, currentFilePath: s.filePaths[file] ?? null }
     })(),
     revealRequest: { file, line, nonce: Date.now() },
   })),
@@ -336,6 +345,7 @@ export const useMothStore = create<MothState>((set, get) => ({
         code: content,
         openTabs: s.openTabs.includes(name) ? s.openTabs : [...s.openTabs, name],
         currentFilePath: res.path ?? null,
+        filePaths: res.path ? { ...s.filePaths, [name]: res.path } : s.filePaths,
         breakpoints: [],
         consoleLines: [...s.consoleLines, `Opened ${name}.`],
       }))
@@ -355,13 +365,58 @@ export const useMothStore = create<MothState>((set, get) => ({
         return
       }
       const name = res.name ?? fileName
+      const key = saveAs ? name : fileName
       set((s) => ({
         currentFilePath: res.path ?? s.currentFilePath,
-        fileName: name,
-        files: { ...s.files, [name]: s.code },
-        openTabs: s.openTabs.includes(name) ? s.openTabs : [...s.openTabs, name],
+        fileName: key,
+        filePaths: res.path ? { ...s.filePaths, [key]: res.path } : s.filePaths,
+        files: { ...s.files, [key]: s.code },
+        openTabs: s.openTabs.includes(key) ? s.openTabs : [...s.openTabs, key],
         consoleLines: [...s.consoleLines, `Saved ${name}.`],
       }))
+    })()
+  },
+
+  openProjectFolder: () => {
+    if (!bridgeAvailable()) return
+    void (async () => {
+      const res = await bridgeOpenFolder()
+      const entries = res?.files ?? []
+      if (!res || res.cancelled || entries.length === 0) {
+        const msg = res?.error ?? (!res?.cancelled ? 'No supported project files (.asm, .s, .txt, .json, .md) found in that folder.' : null)
+        if (msg) {
+          useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, msg] }))
+        }
+        return
+      }
+      const files: Record<string, string> = {}
+      const filePaths: Record<string, string> = {}
+      for (const entry of entries) {
+        const key = entry.relative || entry.name
+        files[key] = entry.content
+        filePaths[key] = entry.path
+      }
+      const active =
+        entries.find((e) => e.name === 'main.asm') ??
+        entries.find((e) => /\.asm$/i.test(e.name)) ??
+        entries.find((e) => /\.s$/i.test(e.name)) ??
+        entries[0]
+      const activeKey = active.relative || active.name
+      assembledSource = null
+      assembledInputsKey = null
+      set({
+        files,
+        filePaths,
+        projectPath: res.path ?? null,
+        projectName: res.name ?? null,
+        fileName: activeKey,
+        code: active.content,
+        openTabs: [activeKey],
+        currentFilePath: active.path,
+        breakpoints: [],
+        consoleLines: [...get().consoleLines, `Opened project ${res.name ?? ''} (${entries.length} files).`],
+      })
+      await ensureBridgeAssembled()
     })()
   },
 
@@ -630,6 +685,7 @@ async function ensureBridgeAssembled(): Promise<boolean> {
   if (res.errors.length) {
     useMothStore.setState((s) => ({
       status: 'error',
+      machineCode: [],
       consoleLines: [...s.consoleLines, ...res.errors.map((e) => `Line ${e.line}: ${e.message}`)],
     }))
     assembledSource = null
@@ -638,6 +694,7 @@ async function ensureBridgeAssembled(): Promise<boolean> {
   }
   assembledSource = source
   assembledInputsKey = inputsKey
+  useMothStore.setState({ machineCode: res.instructions ?? [] })
   applyBridgeSnapshot(res.state, 'assemble')
   // Sync any breakpoints toggled in the UI before the first assemble.
   for (const line of useMothStore.getState().breakpoints) {

@@ -45,6 +45,21 @@ export interface BridgeFileResult {
   error?: string
 }
 
+export interface BridgeProjectFile {
+  path: string
+  relative: string
+  name: string
+  content: string
+}
+
+export interface BridgeProjectResult {
+  cancelled?: boolean
+  path?: string
+  name?: string
+  files?: BridgeProjectFile[]
+  error?: string
+}
+
 interface BridgeTransport {
   send: (message: string) => void
   onmessage: ((event: { data: string }) => void) | null
@@ -64,6 +79,7 @@ interface BridgeObject {
   toggleBreakpoint: (line: number) => Promise<BridgeSnapshot | string>
   openFile: () => Promise<BridgeFileResult | string>
   saveFile: (path: string | null, content: string, suggestedName: string) => Promise<BridgeFileResult | string>
+  openFolder: () => Promise<BridgeProjectResult | string>
 }
 
 interface PywebviewApi {
@@ -80,6 +96,7 @@ interface PywebviewApi {
   toggleBreakpoint: (line: number) => Promise<string>
   openFile: () => Promise<string>
   saveFile: (path: string | null, content: string, suggestedName: string) => Promise<string>
+  openFolder: () => Promise<string>
 }
 
 declare global {
@@ -203,6 +220,7 @@ export async function initBridge(): Promise<boolean> {
           toggleBreakpoint: (line) => pyApi.toggleBreakpoint(line),
           openFile: () => pyApi.openFile(),
           saveFile: (path, content, suggestedName) => pyApi.saveFile(path, content, suggestedName),
+          openFolder: () => pyApi.openFolder(),
         }
         window.mothBridge = bridgeObject
         return true
@@ -229,6 +247,7 @@ export async function initBridge(): Promise<boolean> {
         toggleBreakpoint: (line) => channel.invoke('mothBridge', 'toggleBreakpoint', line) as Promise<BridgeSnapshot>,
         openFile: () => channel.invoke('mothBridge', 'openFile') as Promise<BridgeFileResult>,
         saveFile: (path, content, suggestedName) => channel.invoke('mothBridge', 'saveFile', path, content, suggestedName) as Promise<BridgeFileResult>,
+        openFolder: () => channel.invoke('mothBridge', 'openFolder') as Promise<BridgeProjectResult>,
       }
       window.mothBridge = bridgeObject
       return true
@@ -320,6 +339,12 @@ export async function bridgeSaveFile(
 ): Promise<BridgeFileResult | null> {
   if (!(await initBridge()) || !bridgeObject) return null
   return asFileResult(await bridgeObject.saveFile(path, content, suggestedName))
+}
+
+export async function bridgeOpenFolder(): Promise<BridgeProjectResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  const raw = await bridgeObject.openFolder()
+  return (typeof raw === 'string' ? JSON.parse(raw) : raw) as BridgeProjectResult
 }
 
 export async function bridgeReset(): Promise<BridgeSnapshot | null> {

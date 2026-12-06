@@ -1,7 +1,7 @@
 import json
 import time
 
-from moth.desktop import MothApi
+from moth.desktop import MothApi, _scan_project_files
 
 PROGRAM = "\n".join(
     [
@@ -197,6 +197,22 @@ def test_save_file_writes_to_disk(tmp_path):
     assert target.read_text(encoding="utf-8") == "        li $v0, 1\n"
     # Without a window (tests/headless) the dialog is reported as cancelled.
     assert json.loads(api.openFile())["cancelled"] is True
+
+
+def test_scan_project_files_skips_noise(tmp_path):
+    root = tmp_path / "proj"
+    (root / "src").mkdir(parents=True)
+    (root / "main.asm").write_text("        li $v0, 1\n", encoding="utf-8")
+    (root / "src" / "util.txt").write_text("notes\n", encoding="utf-8")
+    (root / "node_modules").mkdir()
+    (root / "node_modules" / "skip.asm").write_text("bogus\n", encoding="utf-8")
+    (root / "pic.png").write_bytes(b"\x89PNG")
+
+    files = _scan_project_files(root)
+
+    assert {entry["relative"] for entry in files} == {"main.asm", "src/util.txt"}
+    # Without a window (tests/headless) the folder dialog is cancelled.
+    assert json.loads(MothApi().openFolder())["cancelled"] is True
 
 
 def test_memory_rows_include_text_and_stack():

@@ -2,7 +2,7 @@ import { useMothStore } from '../store/useMothStore'
 import { bridgeAvailable } from './mothBridge'
 
 export type CommandId =
-  | 'file.new' | 'file.open' | 'file.save' | 'file.saveAs' | 'file.closeTab'
+  | 'file.new' | 'file.open' | 'file.openFolder' | 'file.save' | 'file.saveAs' | 'file.closeTab'
   | 'edit.undo' | 'edit.redo' | 'edit.find' | 'edit.replace'
   | 'view.toggleExplorer' | 'view.toggleTerminal' | 'view.toggleRightPanel'
   | 'view.zoomIn' | 'view.zoomOut' | 'view.resetZoom'
@@ -59,6 +59,7 @@ export function useCommandRegistry(): CommandRegistry {
   const toggleEditorFullscreen = useMothStore((s) => s.toggleEditorFullscreen)
   const assembleBackend = useMothStore((s) => s.assembleBackend)
   const openFileDialog = useMothStore((s) => s.openFileDialog)
+  const openProjectFolder = useMothStore((s) => s.openProjectFolder)
   const saveToDisk = useMothStore((s) => s.saveToDisk)
   const run = useMothStore((s) => s.run)
   const runWithoutDebugging = useMothStore((s) => s.runWithoutDebugging)
@@ -82,6 +83,7 @@ export function useCommandRegistry(): CommandRegistry {
   const commands: Command[] = [
     { id: 'file.new', label: 'New File', category: 'File', shortcut: 'Ctrl+N', enabled: true, run: () => { createFile(); notify('New file created.') } },
     { id: 'file.open', label: 'Open File...', category: 'File', shortcut: 'Ctrl+O', enabled: bridgeAvailable(), run: () => { openFileDialog(); notify('Choose a MIPS file to open…') } },
+    { id: 'file.openFolder', label: 'Open Project Folder...', category: 'File', shortcut: 'Ctrl+Shift+O', enabled: bridgeAvailable(), run: () => { openProjectFolder(); notify('Choose a project folder to open…') } },
     { id: 'file.save', label: 'Save', category: 'File', shortcut: 'Ctrl+S', enabled: !!fileName, run: () => { if (bridgeAvailable()) { saveToDisk(false); notify('Saving…') } else { notify(fileName ? `Saved ${fileName} (demo state).` : 'No file to save.') } } },
     { id: 'file.saveAs', label: 'Save As...', category: 'File', shortcut: 'Ctrl+Shift+S', enabled: bridgeAvailable(), run: () => { saveToDisk(true); notify('Choose where to save…') } },
     { id: 'file.closeTab', label: 'Close Editor', category: 'File', shortcut: 'Ctrl+W', enabled: !!fileName, run: () => { closeActiveTab(); notify('Closed editor tab.') } },

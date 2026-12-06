@@ -24,9 +24,48 @@ function uniqueName(nodes: Node[], base: string) {
   return name
 }
 
+function sortTree(nodes: Node[]): Node[] {
+  const sorted = [...nodes].sort((a, b) => {
+    if (a.type !== b.type) return a.type === 'folder' ? -1 : 1
+    return a.name.localeCompare(b.name)
+  })
+  for (const node of sorted) {
+    if (node.children) node.children = sortTree(node.children)
+  }
+  return sorted
+}
+
+function buildTree(paths: string[]): Node[] {
+  const roots: Node[] = []
+  const folders = new Map<string, Node>()
+  for (const path of paths) {
+    const parts = path.split('/').filter(Boolean)
+    if (parts.length === 0) continue
+    let siblings = roots
+    let prefix = ''
+    for (let i = 0; i < parts.length - 1; i++) {
+      prefix = prefix ? `${prefix}/${parts[i]}` : parts[i]
+      let folder = folders.get(prefix)
+      if (!folder) {
+        folder = { type: 'folder', name: prefix, children: [], open: true }
+        folders.set(prefix, folder)
+        siblings.push(folder)
+      }
+      siblings = folder.children ?? []
+    }
+    siblings.push({ type: 'file', name: path })
+  }
+  return sortTree(roots)
+}
+
 export function Explorer({ width }: { width?: number }) {
   const fileName = useMothStore((s) => s.fileName)
   const setFileName = useMothStore((s) => s.setFileName)
+  const projectPath = useMothStore((s) => s.projectPath)
+  const projectName = useMothStore((s) => s.projectName)
+  const projectFiles = useMothStore((s) => s.files)
+  const openProjectFolder = useMothStore((s) => s.openProjectFolder)
+  const [closedFolders, setClosedFolders] = useState<Set<string>>(new Set())
   const [projectOpen, setProjectOpen] = useState(true)
   const [tree, setTree] = useState<Node[]>(initialTree)
   const [hoverActions, setHoverActions] = useState(false)
@@ -136,18 +175,29 @@ export function Explorer({ width }: { width?: number }) {
             style={{ paddingLeft: 12 + depth * 12 }}
           >
             <Icon size={15} className={active ? 'text-[var(--accent)]' : 'text-[#8da394]'} />
-            <span className="mono truncate">{name}</span>
+            <span className="mono truncate">{name.split('/').pop() ?? name}</span>
           </button>
         )}
       </div>
     )
   }
 
+  const displayTree = projectPath ? buildTree(Object.keys(projectFiles).sort()) : tree
+  const toggleClosedFolder = (name: string) =>
+    setClosedFolders((prev) => {
+      const next = new Set(prev)
+      if (next.has(name)) next.delete(name)
+      else next.add(name)
+      return next
+    })
+
   return (
     <aside style={{ width: width ?? 240 }} className="min-w-0 border-r border-[var(--line)] bg-[var(--panel)] flex flex-col h-full relative">
       <div className="px-4 py-2.5 text-[11px] tracking-[0.12em] text-[var(--muted)] flex items-center justify-between">
         <span>EXPLORER</span>
-        <span className="text-[10px] text-[#6f7b77]">...</span>
+        <button onClick={openProjectFolder} title="Open Project Folder (desktop)" className="p-1 rounded hover:bg-[#1b2020] hover:text-[var(--text)] text-[#8da394]">
+          <FolderOpen size={14} />
+        </button>
       </div>
 
       <div className="flex-1 min-h-0 overflow-auto" onContextMenu={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } }}>
@@ -158,7 +208,7 @@ export function Explorer({ width }: { width?: number }) {
         >
           <button onClick={() => setProjectOpen((v) => !v)} className="flex items-center gap-1 min-w-0 flex-1 text-left">
             {projectOpen ? <ChevronDown size={14} className="shrink-0 text-[var(--muted)]" /> : <ChevronRight size={14} className="shrink-0 text-[var(--muted)]" />}
-            <span className="truncate tracking-[0.02em]">MOTH-PROJECT</span>
+            <span className="truncate tracking-[0.02em]">{(projectPath ? (projectName ?? 'PROJECT') : 'MOTH-PROJECT').toUpperCase()}</span>
           </button>
           <div className={`flex items-center gap-1 text-[var(--muted)] ${hoverActions ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
             <button onClick={() => addFile()} title="New File" className="p-1 rounded hover:bg-[#1b2020] hover:text-[var(--text)]"><FilePlus2 size={14} /></button>
@@ -169,19 +219,19 @@ export function Explorer({ width }: { width?: number }) {
 
         {projectOpen && (
           <div className="py-0.5">
-            {tree.map((node) => {
+            {displayTree.map((node) => {
               if (node.type === 'folder') {
-                const isOpen = !!node.open
+                const isOpen = projectPath ? !closedFolders.has(node.name) : !!node.open
                 return (
                   <div key={node.name}>
                     <button
-                      onClick={() => toggleFolder(node.name)}
+                      onClick={() => (projectPath ? toggleClosedFolder(node.name) : toggleFolder(node.name))}
                       onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, target: node.name }) }}
                       className="w-[calc(100%-8px)] mx-1 flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left text-[#c7cfca] hover:bg-[#161919]"
                     >
                       {isOpen ? <ChevronDown size={14} className="text-[var(--muted)]" /> : <ChevronRight size={14} className="text-[var(--muted)]" />}
                       {isOpen ? <FolderOpen size={15} className="text-[#8da394]" /> : <Folder size={15} className="text-[#8da394]" />}
-                      <span className="mono truncate">{node.name}</span>
+                      <span className="mono truncate">{node.name.split('/').pop() ?? node.name}</span>
                     </button>
                     {isOpen && (node.children || []).map((c) => renderFile(c.name, 1))}
                   </div>

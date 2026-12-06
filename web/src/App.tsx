@@ -10,6 +10,7 @@ import { EditorPanel } from './components/editor/EditorPanel'
 import { TerminalPanel } from './components/terminal/TerminalPanel'
 import { DebugToolbar } from './components/debug/DebugToolbar'
 import { ExecutionState } from './components/debug/ExecutionState'
+import { MachineCodePanel } from './components/debug/MachineCodePanel'
 import { RegistersPanel } from './components/debug/RegistersPanel'
 import { MemoryPanel } from './components/debug/MemoryPanel'
 import { useMothStore } from './store/useMothStore'
@@ -222,6 +223,7 @@ export default function App() {
                       <div style={{ height: showRegsMemSection ? debugHeight : undefined }} className={`${showRegsMemSection ? 'shrink-0' : 'flex-1'} min-h-0 overflow-auto flex flex-col`}>
                         <DebugToolbar registry={commandRegistry} />
                         <ExecutionState />
+                        <MachineCodePanel />
                       </div>
                     )}
 
