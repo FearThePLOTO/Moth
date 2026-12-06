@@ -16,6 +16,7 @@ import { MemoryPanel } from './components/debug/MemoryPanel'
 import { useMothStore } from './store/useMothStore'
 import { useCommandRegistry } from './lib/commands'
 import { useKeyboardShortcuts } from './lib/useKeyboardShortcuts'
+import { initBridge } from './lib/mothBridge'
 import type { ValueFormat } from './types/moth'
 
 type RightTab = 'registers' | 'memory'
@@ -72,6 +73,15 @@ export default function App() {
   const memoryRows = useMothStore((s) => s.memory.length)
   const commandRegistry = useCommandRegistry()
   useKeyboardShortcuts(commandRegistry)
+
+  // Connect to the desktop bridge at launch so bridge-only commands
+  // (Open File, Step Into, ...) are enabled immediately, without needing
+  // an unrelated state change (like toggling Explorer) to re-render.
+  useEffect(() => {
+    void initBridge().then((ok) => {
+      if (ok) useMothStore.setState({ bridgeReady: true })
+    })
+  }, [])
 
   const drag = useRef<{ kind: DragKind; x: number; y: number; left: number; right: number; term: number; debug: number; panelH?: number }>({
     kind: null, x: 0, y: 0, left: DEFAULT_LEFT, right: DEFAULT_RIGHT, term: DEFAULT_TERMINAL, debug: DEFAULT_DEBUG,

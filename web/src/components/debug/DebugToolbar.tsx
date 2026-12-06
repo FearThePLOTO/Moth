@@ -2,7 +2,6 @@ import { Play, Square, RotateCcw, StepForward, ArrowDown, ArrowUp, Circle, Bug, 
 import type { ReactNode } from 'react'
 import { useMothStore } from '../../store/useMothStore'
 import type { CommandId, CommandRegistry } from '../../lib/commands'
-import { bridgeAvailable } from '../../lib/mothBridge'
 
 export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
   const toggleDebugSection = useMothStore((s) => s.toggleDebugSection)
@@ -13,6 +12,7 @@ export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
   const pendingInput = useMothStore((s) => s.pendingInput)
   const setPendingInput = useMothStore((s) => s.setPendingInput)
   const submitInput = useMothStore((s) => s.submitInput)
+  const bridgeReady = useMothStore((s) => s.bridgeReady)
   const inputLabel = inputService === 5 ? 'an integer' : inputService === 8 ? 'a line of text' : inputService === 12 ? 'a character' : 'a value'
 
   const btnBase =
@@ -53,51 +53,6 @@ export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
         </div>
       </div>
 
-      {/* RUN group */}
-      <div>
-        <div className="text-[10px] tracking-[0.12em] text-[var(--muted)] mb-1.5">RUN</div>
-        <div className="flex flex-wrap gap-2">
-          {renderBtn('run.run', 'Run', <Play size={13} fill="currentColor" />, true)}
-          {renderBtn('run.stop', 'Stop', <Square size={12} />)}
-          {renderBtn('run.restart', 'Restart', <RotateCcw size={13} />)}
-        </div>
-      </div>
-
-      {/* DEBUG group — dedicated section, separate from Run */}
-      <div className="rounded-lg border border-[#2d3f2c] bg-[#0e130e] p-2.5">
-        <div className="flex items-center gap-1.5 text-[10px] tracking-[0.12em] text-[var(--accent)] mb-2">
-          <Bug size={12} />
-          <span>DEBUG</span>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {renderBtn('debug.stepOver', 'Step Over', <StepForward size={13} />)}
-          {renderBtn('debug.stepInto', 'Step Into', <ArrowDown size={13} />)}
-          {renderBtn('debug.stepOut', 'Step Out', <ArrowUp size={13} />)}
-          {renderBtn('debug.toggleBreakpoint', 'Breakpoint', <Circle size={11} fill="currentColor" />)}
-        </div>
-        <div className="text-[10px] text-[var(--muted)] mt-2">
-          {bridgeAvailable()
-            ? 'Step Into / Step Out and Run Without Debugging use the real debugger.'
-            : 'Step Into / Step Out are available in the desktop build.'}
-        </div>
-      </div>
-
-      {/* PROGRAM INPUT group — values consumed by read syscalls */}
-      <div>
-        <div className="text-[10px] tracking-[0.12em] text-[var(--muted)] mb-1.5">PROGRAM INPUT</div>
-        <textarea
-          value={programInput}
-          onChange={(e) => setProgramInput(e.target.value)}
-          rows={2}
-          spellCheck={false}
-          placeholder="Values for read syscalls, space-separated — e.g. 7 hello"
-          className="w-full mono text-[12px] bg-[#0d0f0f] border border-[var(--line)] rounded-md px-2 py-1.5 text-[var(--text)] placeholder:text-[#55605c] focus:outline-none focus:border-[#2f6a3a] resize-y"
-        />
-        <div className="text-[10px] text-[var(--muted)] mt-1">
-          Applied on the next Assemble / Run.
-        </div>
-      </div>
-
       {waitingForInput && (
         <div className="rounded-md border border-[#2d3f2c] bg-[#121a13] p-2">
           <div className="text-[11px] text-[#eaffea] mb-1.5">
@@ -121,6 +76,52 @@ export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
           </div>
         </div>
       )}
+
+      {/* RUN group */}
+      <div>
+        <div className="text-[10px] tracking-[0.12em] text-[var(--muted)] mb-1.5">RUN</div>
+        <div className="flex flex-wrap gap-2">
+          {renderBtn('run.run', 'Run', <Play size={13} fill="currentColor" />, true)}
+          {renderBtn('run.stop', 'Stop', <Square size={12} />)}
+          {renderBtn('run.restart', 'Restart', <RotateCcw size={13} />)}
+        </div>
+      </div>
+
+      {/* DEBUG group — dedicated section, separate from Run */}
+      <div className="rounded-lg border border-[#2d3f2c] bg-[#0e130e] p-2.5">
+        <div className="flex items-center gap-1.5 text-[10px] tracking-[0.12em] text-[var(--accent)] mb-2">
+          <Bug size={12} />
+          <span>DEBUG</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {renderBtn('debug.stepOver', 'Step Over', <StepForward size={13} />)}
+          {renderBtn('debug.stepInto', 'Step Into', <ArrowDown size={13} />)}
+          {renderBtn('debug.stepOut', 'Step Out', <ArrowUp size={13} />)}
+          {renderBtn('debug.toggleBreakpoint', 'Breakpoint', <Circle size={11} fill="currentColor" />)}
+        </div>
+        <div className="text-[10px] text-[var(--muted)] mt-2">
+          {bridgeReady
+            ? 'Step Into / Step Out and Run Without Debugging use the real debugger.'
+            : 'Step Into / Step Out are available in the desktop build.'}
+        </div>
+      </div>
+
+      {/* PROGRAM INPUT group — values consumed by read syscalls */}
+      <div>
+        <div className="text-[10px] tracking-[0.12em] text-[var(--muted)] mb-1.5">PROGRAM INPUT</div>
+        <textarea
+          disabled={waitingForInput}
+          value={programInput}
+          onChange={(e) => setProgramInput(e.target.value)}
+          rows={2}
+          spellCheck={false}
+          placeholder="Values for read syscalls, space-separated — e.g. 7 hello"
+          className="w-full mono text-[12px] bg-[#0d0f0f] border border-[var(--line)] rounded-md px-2 py-1.5 text-[var(--text)] placeholder:text-[#55605c] focus:outline-none focus:border-[#2f6a3a] resize-y"
+        />
+        <div className="text-[10px] text-[var(--muted)] mt-1">
+          Applied on the next Assemble / Run.
+        </div>
+      </div>
     </div>
   )
 }

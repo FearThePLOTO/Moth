@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { X, Maximize2, Minimize2 } from 'lucide-react'
 import { useMothStore } from '../../store/useMothStore'
-import { bridgeAvailable } from '../../lib/mothBridge'
 
 type Tab = 'TERMINAL' | 'OUTPUT' | 'PROBLEMS' | 'DEBUG CONSOLE'
 
@@ -14,6 +13,7 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
   const pendingInput = useMothStore((s) => s.pendingInput)
   const setPendingInput = useMothStore((s) => s.setPendingInput)
   const submitInput = useMothStore((s) => s.submitInput)
+  const bridgeReady = useMothStore((s) => s.bridgeReady)
   const inputLabel = inputService === 5 ? 'integer' : inputService === 8 ? 'text' : inputService === 12 ? 'character' : 'value'
   const [tab, setTab] = useState<Tab>('TERMINAL')
   const ref = useRef<HTMLDivElement | null>(null)
@@ -41,7 +41,7 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
             {t}
           </button>
         ))}
-        <span className="ml-auto text-[10px] text-[#7f8a86] mono">{bridgeAvailable() ? 'moth desktop' : 'moth demo'}</span>
+        <span className="ml-auto text-[10px] text-[#7f8a86] mono">{bridgeReady ? 'moth desktop' : 'moth demo'}</span>
         <button onClick={toggleTerminalMax} title={maximized ? 'Restore panel size' : 'Maximize panel'} className="ml-2 text-[var(--muted)] hover:text-[var(--text)]">
           {maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
         </button>

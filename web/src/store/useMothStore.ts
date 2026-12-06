@@ -19,6 +19,7 @@ interface MothState {
   projectPath: string | null
   projectName: string | null
   machineCode: BridgeInstruction[]
+  bridgeReady: boolean
   waitingForInput: boolean
   inputService: number | null
   pendingInput: string
@@ -202,6 +203,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   projectPath: null,
   projectName: null,
   machineCode: [],
+  bridgeReady: false,
   waitingForInput: false,
   inputService: null,
   pendingInput: '',
@@ -586,9 +588,10 @@ export const useMothStore = create<MothState>((set, get) => ({
     void (async () => {
       await bridgeSubmitInput(value)
       set({ waitingForInput: false, inputService: null, pendingInput: '' })
-      // If we were in a Run, continue it; the queued value is consumed by
-      // retrying the waiting syscall. After a Step, the next Step retries it.
+      // Continue automatically: a Run resumes, a Step retries the waiting
+      // syscall (now with the queued value) as a Step Over.
       if (resumeRun) void runBridgeMode(false)
+      else get().step()
     })()
   },
 
@@ -717,6 +720,7 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
       stepIndex: isReset ? 0 : prev.stepIndex + Math.max(taken, mode === 'step' ? 1 : 0),
       cycles: isReset ? 0 : prev.cycles + Math.max(taken, mode === 'step' ? 1 : 0),
       status: bridgeRunStatus(snapshot.status),
+      showTerminal: snapshot.waitingForInput ? true : prev.showTerminal,
       waitingForInput: !!snapshot.waitingForInput,
       inputService: snapshot.inputService ?? null,
       pendingInput: snapshot.waitingForInput ? prev.pendingInput : '',
