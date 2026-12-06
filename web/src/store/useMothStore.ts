@@ -1,7 +1,12 @@
 import { create } from 'zustand'
 import { sampleProgram } from '../data/sampleProgram'
 import { demoSteps, makeInitialMemory, makeInitialRegisters } from '../lib/demoSimulator'
-import type { MemoryRow, Registers, RunStatus, StepInfo } from '../types/moth'
+import type { MemoryRow, RegisterName, Registers, RunStatus, StepInfo } from '../types/moth'
+import {
+  bridgeAssemble, bridgeAvailable, bridgeReset, bridgeRun, bridgeStepOver, bridgeToggleBreakpoint,
+  getBridgeInstructions, initBridge, takeBridgeOutputDelta,
+  type BridgeSnapshot,
+} from '../lib/mothBridge'
 
 interface MothState {
   code: string
@@ -63,6 +68,7 @@ interface MothState {
   toggleEditorFullscreen: () => void
   setEditorFullscreen: (v: boolean) => void
   setCursorPosition: (line: number, column: number) => void
+  assembleBackend: () => void
   reset: () => void
   step: () => void
   run: () => void
@@ -286,8 +292,30 @@ export const useMothStore = create<MothState>((set, get) => ({
   toggleEditorFullscreen: () => set((s) => ({ editorFullscreen: !s.editorFullscreen })),
   setEditorFullscreen: (v) => set({ editorFullscreen: v }),
   setCursorPosition: (line, column) => set({ cursorLine: line, cursorColumn: column }),
+  assembleBackend: () => {
+    if (!bridgeAvailable()) return
+    void (async () => {
+      assembledSource = null
+      await ensureBridgeAssembled()
+    })()
+  },
 
-  reset: () =>
+  reset: () => {
+    if (bridgeAvailable()) {
+      void (async () => {
+        if (await ensureBridgeAssembled()) {
+          const snap = await bridgeReset()
+          if (snap) {
+            applyBridgeSnapshot(snap, 'reset')
+            // Engine reset clears breakpoints; restore the UI breakpoints.
+            for (const line of useMothStore.getState().breakpoints) {
+              await bridgeToggleBreakpoint(line)
+            }
+          }
+        }
+      })()
+      return
+    }
     set({
       status: 'ready',
       pc: 0x00400000,
@@ -299,9 +327,19 @@ export const useMothStore = create<MothState>((set, get) => ({
       changedRegs: [],
       stepIndex: 0,
       cycles: 0,
-    }),
+    })
+  },
 
   step: () => {
+    if (bridgeAvailable()) {
+      void (async () => {
+        if (get().status === 'finished') return
+        if (!(await ensureBridgeAssembled())) return
+        const snap = await bridgeStepOver()
+        if (snap) applyBridgeSnapshot(snap, 'step')
+      })()
+      return
+    }
     const { stepIndex, registers, consoleLines, cycles, status } = get()
     if (status === 'finished') return
     if (stepIndex >= demoSteps.length) {
@@ -333,6 +371,15 @@ export const useMothStore = create<MothState>((set, get) => ({
   },
 
   run: () => {
+    if (bridgeAvailable()) {
+      void (async () => {
+        if (!(await ensureBridgeAssembled())) return
+        useMothStore.setState((s) => ({ status: 'running', consoleLines: [...s.consoleLines, 'Running...'] }))
+        const snap = await bridgeRun()
+        if (snap) applyBridgeSnapshot(snap, 'run')
+      })()
+      return
+    }
     const runLoop = () => {
       const { status, stepIndex } = get()
       if (status === 'finished' || stepIndex >= demoSteps.length) {
@@ -364,10 +411,108 @@ export const useMothStore = create<MothState>((set, get) => ({
   }),
   toggleTerminal: () => set((s) => ({ showTerminal: !s.showTerminal, terminalMaximized: false })),
   toggleTerminalMax: () => set((s) => ({ showTerminal: true, terminalMaximized: !s.terminalMaximized })),
-  toggleBreakpoint: (line) => set((s) => ({
-    breakpoints: s.breakpoints.includes(line) ? s.breakpoints.filter((l) => l !== line) : [...s.breakpoints, line].sort((a,b)=>a-b),
-    consoleLines: s.breakpoints.includes(line) ? [...s.consoleLines, `Breakpoint removed at line ${line}.`] : [...s.consoleLines, `Breakpoint added at line ${line}.`],
-  })),
+  toggleBreakpoint: (line) => {
+    set((s) => ({
+      breakpoints: s.breakpoints.includes(line) ? s.breakpoints.filter((l) => l !== line) : [...s.breakpoints, line].sort((a,b)=>a-b),
+      consoleLines: s.breakpoints.includes(line) ? [...s.consoleLines, `Breakpoint removed at line ${line}.`] : [...s.consoleLines, `Breakpoint added at line ${line}.`],
+    }))
+    if (bridgeAvailable() && assembledSource !== null) {
+      void bridgeToggleBreakpoint(line)
+    }
+  },
   toggleDebugSection: () => set((s) => ({ showDebugSection: !s.showDebugSection, showRightPanel: true })),
   toggleRegsMemSection: () => set((s) => ({ showRegsMemSection: !s.showRegsMemSection, showRightPanel: true })),
 }))
+
+// --- Desktop bridge (pywebview to the Python engine; browser uses demo) ---
+
+const REGISTER_KEYS: RegisterName[] = [
+  '$zero', '$at', '$v0', '$v1', '$a0', '$a1', '$a2', '$a3',
+  '$t0', '$t1', '$t2', '$t3', '$t4', '$t5', '$t6', '$t7',
+  '$s0', '$s1', '$s2', '$s3', '$s4', '$s5', '$s6', '$s7',
+  '$t8', '$t9', '$sp', '$ra', 'PC',
+]
+
+let assembledSource: string | null = null
+
+function bridgeRunStatus(status: string): RunStatus {
+  switch (status) {
+    case 'finished': return 'finished'
+    case 'error': return 'error'
+    case 'ready': return 'ready'
+    case 'no-program': return 'ready'
+    default: return 'paused'
+  }
+}
+
+function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step' | 'run' | 'reset') {
+  const delta = takeBridgeOutputDelta(snapshot)
+  const outLines = delta ? delta.split('\n').filter((l) => l.length > 0).map((l) => `> ${l}`) : []
+  const errLines = snapshot.error ? [`Error: ${snapshot.error}`] : []
+  const instructions = getBridgeInstructions()
+  useMothStore.setState((prev) => {
+    const nextRegs = { ...prev.registers }
+    for (const k of REGISTER_KEYS) {
+      const v = snapshot.registers[k]
+      if (typeof v === 'number') (nextRegs as Record<string, number>)[k] = v
+    }
+    nextRegs.PC = snapshot.pc
+    const changed = REGISTER_KEYS.filter((k) => nextRegs[k] !== prev.registers[k])
+    const instr =
+      instructions.find((i) => i.address === snapshot.pc) ??
+      instructions.find((i) => i.line === snapshot.line)
+    const taken = snapshot.steps || 0
+    const isReset = mode === 'reset' || mode === 'assemble'
+    // Terminal trace: the backend reports one line per executed instruction.
+    // Fall back to the previous instruction for older backends without trace.
+    const trace: string[] = snapshot.trace?.length
+      ? snapshot.trace
+      : mode === 'reset'
+        ? ['State reset.']
+        : !isReset && prev.currentInstruction !== '—'
+          ? [`[0x${prev.pc.toString(16).padStart(8, '0')}] ${prev.currentInstruction}`]
+          : []
+    return {
+      registers: nextRegs,
+      pc: snapshot.pc,
+      currentLine: snapshot.line ?? prev.currentLine,
+      currentInstruction: instr ? instr.text : prev.currentInstruction,
+      memory: snapshot.memory.length
+        ? snapshot.memory.map((r) => ({
+            address: r.address,
+            bytes: r.bytes,
+            ascii: String.fromCharCode(...r.bytes),
+          }))
+        : prev.memory,
+      consoleLines: [...prev.consoleLines, ...trace, ...outLines, ...errLines],
+      changedRegs: changed,
+      stepIndex: isReset ? 0 : prev.stepIndex + Math.max(taken, mode === 'step' ? 1 : 0),
+      cycles: isReset ? 0 : prev.cycles + Math.max(taken, mode === 'step' ? 1 : 0),
+      status: bridgeRunStatus(snapshot.status),
+    }
+  })
+}
+
+async function ensureBridgeAssembled(): Promise<boolean> {
+  if (!bridgeAvailable()) return false
+  if (!(await initBridge())) return false
+  const source = useMothStore.getState().code
+  if (assembledSource === source) return true
+  const res = await bridgeAssemble(source)
+  if (!res) return false
+  if (res.errors.length) {
+    useMothStore.setState((s) => ({
+      status: 'error',
+      consoleLines: [...s.consoleLines, ...res.errors.map((e) => `Line ${e.line}: ${e.message}`)],
+    }))
+    assembledSource = null
+    return false
+  }
+  assembledSource = source
+  applyBridgeSnapshot(res.state, 'assemble')
+  // Sync any breakpoints toggled in the UI before the first assemble.
+  for (const line of useMothStore.getState().breakpoints) {
+    await bridgeToggleBreakpoint(line)
+  }
+  return true
+}

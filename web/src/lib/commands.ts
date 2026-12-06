@@ -1,4 +1,5 @@
 import { useMothStore } from '../store/useMothStore'
+import { bridgeAvailable } from './mothBridge'
 
 export type CommandId =
   | 'file.new' | 'file.open' | 'file.save' | 'file.saveAs' | 'file.closeTab'
@@ -56,6 +57,7 @@ export function useCommandRegistry(): CommandRegistry {
   const toggleMinimap = useMothStore((s) => s.toggleMinimap)
   const toggleCenteredLayout = useMothStore((s) => s.toggleCenteredLayout)
   const toggleEditorFullscreen = useMothStore((s) => s.toggleEditorFullscreen)
+  const assembleBackend = useMothStore((s) => s.assembleBackend)
   const run = useMothStore((s) => s.run)
   const step = useMothStore((s) => s.step)
   const stop = useMothStore((s) => s.stop)
@@ -98,7 +100,7 @@ export function useCommandRegistry(): CommandRegistry {
     { id: 'view.toggleCenteredLayout', label: 'Toggle Centered Layout', category: 'View', enabled: !!fileName, run: () => { toggleCenteredLayout(); notify('Toggled centered layout.') } },
     { id: 'view.toggleFullscreen', label: 'Toggle Full Screen Editor', category: 'View', enabled: true, run: () => { toggleEditorFullscreen(); notify('Toggled full screen editor.') } },
 
-    { id: 'run.assemble', label: 'Assemble', category: 'Run', shortcut: 'Ctrl+Shift+A', enabled: false, run: notReady('Assemble') },
+    { id: 'run.assemble', label: 'Assemble', category: 'Run', shortcut: 'Ctrl+Shift+A', enabled: bridgeAvailable(), run: () => { assembleBackend(); notify(bridgeAvailable() ? 'Assembling with Moth backend…' : 'Assemble is available in the desktop build.') } },
     { id: 'run.run', label: 'Run / Continue', category: 'Run', shortcut: 'F5', enabled: !!fileName && status !== 'finished' && status !== 'running', run: () => { run(); notify('Run started (demo).') } },
     { id: 'run.runNoDebug', label: 'Run Without Debugging', category: 'Run', shortcut: 'Ctrl+F5', enabled: false, run: notReady('Run Without Debugging') },
     { id: 'run.stop', label: 'Stop', category: 'Run', shortcut: 'Shift+F5', enabled: status === 'running' || status === 'paused', run: () => { stop(); notify('Execution paused/stopped.') } },

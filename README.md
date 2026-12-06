@@ -70,6 +70,16 @@ Start the Qt UI:
 python -m moth.ui
 ```
 
+Start the Moth IDE desktop app (React UI hosted in the system web view via
+pywebview, wired directly to the Python assembler/debugger — no server):
+
+```sh
+python -m pip install -e ".[ui]"
+pnpm --dir web install
+pnpm --dir web run build
+python -m moth.desktop
+```
+
 The assembler also works as a library:
 
 <details>
