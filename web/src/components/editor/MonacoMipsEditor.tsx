@@ -4,6 +4,7 @@ import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
 import { bridgeLint } from '../../lib/mothBridge'
 import { registerMipsLanguage, MIPS_LANGUAGE_ID } from '../../lib/mipsLanguage'
 import { defineMothTheme, MOTH_LIGHT_THEME, MOTH_THEME } from '../../lib/mothTheme'
+import { setActiveEditor } from '../../lib/activeEditor'
 import { useMothStore } from '../../store/useMothStore'
 
 // Monaco needs a worker factory. Without it the ESM build tries to import
@@ -19,21 +20,6 @@ window.MonacoEnvironment = {
 }
 
 let registered = false
-
-let activeEditor: monaco.editor.IStandaloneCodeEditor | null = null
-
-export function formatActiveEditor() {
-  const editor = activeEditor
-  if (!editor) return
-  const pos = editor.getPosition()
-  const sel = editor.getSelection()
-  void editor.getAction('editor.action.formatDocument')?.run().then(() => {
-    // Keep the caret where the user was; formatting can move it.
-    if (sel) editor.setSelection(sel)
-    if (pos) editor.setPosition(pos)
-    if (pos) editor.revealPositionInCenterIfOutsideViewport(pos)
-  })
-}
 
 export interface MonacoScrollInfo {
   firstLine: number
@@ -70,7 +56,8 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
   }, [onScrollInfo])
 
   useEffect(() => {
-    if (!containerRef.current || editorRef.current) return
+    const container = containerRef.current
+    if (!container || editorRef.current) return
 
     if (!registered) {
       registerMipsLanguage(monaco)
@@ -79,7 +66,7 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
     }
 
     const settings = useMothStore.getState()
-    const editor = monaco.editor.create(containerRef.current, {
+    const editor = monaco.editor.create(container, {
       value: code,
       language: MIPS_LANGUAGE_ID,
       theme: settings.editorTheme === 'light' ? MOTH_LIGHT_THEME : MOTH_THEME,
@@ -156,10 +143,10 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
       if (e.deltaY < 0) state.increaseFontSize()
       else if (e.deltaY > 0) state.decreaseFontSize()
     }
-    containerRef.current.addEventListener('wheel', onWheel, { passive: false })
+    container.addEventListener('wheel', onWheel, { passive: false })
 
     editorRef.current = editor
-    activeEditor = editor
+    setActiveEditor(editor)
     // Monaco measures character widths when the editor is created, but the
     // web fonts may still be loading at that moment (font-display: swap).
     // The caret then advances with the fallback metrics while the glyphs
@@ -171,8 +158,9 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
     reportScroll()
     return () => {
       document.fonts?.removeEventListener('loadingdone', remeasure)
-      containerRef.current?.removeEventListener('wheel', onWheel)
+      container.removeEventListener('wheel', onWheel)
       scrollDisposable.dispose()
+      setActiveEditor(null)
       editor.dispose()
       editorRef.current = null
     }
