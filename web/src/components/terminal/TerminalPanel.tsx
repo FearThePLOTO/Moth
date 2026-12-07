@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { X, Maximize2, Minimize2 } from 'lucide-react'
-import { useMothStore } from '../../store/useMothStore'
+import { useMothStore, type TerminalTab } from '../../store/useMothStore'
 
-type Tab = 'TERMINAL' | 'OUTPUT' | 'PROBLEMS' | 'DEBUG CONSOLE'
+const TABS: TerminalTab[] = ['TERMINAL', 'PROBLEMS', 'DEBUG CONSOLE']
 
 export function TerminalPanel({ height = 190, maximized = false }: { height?: number; maximized?: boolean }) {
   const lines = useMothStore((s) => s.consoleLines)
@@ -17,27 +17,34 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
   const lintErrors = useMothStore((s) => s.lintErrors)
   const fileName = useMothStore((s) => s.fileName)
   const requestReveal = useMothStore((s) => s.requestReveal)
+  const tab = useMothStore((s) => s.terminalTab)
+  const setTab = useMothStore((s) => s.setTerminalTab)
   const inputLabel = inputService === 5 ? 'integer' : inputService === 8 ? 'text' : inputService === 12 ? 'character' : 'value'
-  const [tab, setTab] = useState<Tab>('TERMINAL')
   const ref = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight
   }, [lines, tab])
 
-  const outputLines = lines.filter((l) => l.startsWith('>') || l.toLowerCase().includes('output'))
-  // Engine diagnostics are structured; runtime errors only exist as terminal
-  // text (for example "Error: Division by zero"), so keep those as a fallback.
-  const runtimeProblems = lines.filter((l) => l.toLowerCase().includes('error') || l.toLowerCase().includes('warning'))
+  // Engine trace lines look like "[0x00400000] li $v0, 4"; debugger events are
+  // the run/step/breakpoint/assemble messages. The Debug Console shows those,
+  // while the Terminal keeps program I/O and file messages.
+  const isTrace = (line: string) => /^\[0x[0-9a-f]+\]/.test(line)
+  const isDebugEvent = (line: string) =>
+    /^(Breakpoint |State reset\.|Program finished\.|Run complete\.|Running\.\.\.|Stopping\.\.\.|Paused\.|Assemble failed|Line \d+:|Error:)/.test(line)
+  const terminalLines = lines.filter((line) => !isTrace(line))
+  const debugLines = lines.filter((line) => isTrace(line) || isDebugEvent(line))
   const visible =
-    tab === 'OUTPUT' ? (outputLines.length ? outputLines : ['No output yet.']) :
-    tab === 'PROBLEMS' ? [] :
-    lines
+    tab === 'DEBUG CONSOLE'
+      ? (debugLines.length ? debugLines : ['Run or step the program to see the execution trace.'])
+      : tab === 'PROBLEMS'
+        ? []
+        : (terminalLines.length ? terminalLines : ['Program output appears here.'])
 
   return (
     <section style={{ height: maximized ? '100%' : height }} className={`border-t border-[var(--line)] bg-[#0d0f0f] flex flex-col min-h-0 ${maximized ? 'flex-1' : 'shrink-0'}`}>
       <div className="h-[34px] border-b border-[var(--line)] flex items-center gap-4 px-3 text-[12px]">
-        {(['TERMINAL', 'OUTPUT', 'PROBLEMS', 'DEBUG CONSOLE'] as Tab[]).map((t) => (
+        {TABS.map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -70,12 +77,6 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
               >
                 Line {error.line}, Col {error.column}: {error.message}
               </button>
-            ))
-          ) : runtimeProblems.length > 0 ? (
-            runtimeProblems.map((line, i) => (
-              <div key={i} className="text-[var(--red)]">
-                <span className="text-[#55605c] mr-2">$</span>{line}
-              </div>
             ))
           ) : (
             <div className="text-[var(--muted)]">No problems detected.</div>

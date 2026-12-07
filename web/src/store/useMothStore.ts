@@ -10,6 +10,8 @@ import {
   type BridgeInstruction, type BridgeSnapshot, type LintError,
 } from '../lib/mothBridge'
 
+export type TerminalTab = 'TERMINAL' | 'PROBLEMS' | 'DEBUG CONSOLE'
+
 interface MothState {
   code: string
   fileName: string
@@ -42,6 +44,7 @@ interface MothState {
   showRightPanel: boolean
   showTerminal: boolean
   terminalMaximized: boolean
+  terminalTab: TerminalTab
   breakpoints: number[]
   showDebugSection: boolean
   showRegsMemSection: boolean
@@ -108,6 +111,7 @@ interface MothState {
   toggleRightPanel: () => void
   toggleTerminal: () => void
   toggleTerminalMax: () => void
+  setTerminalTab: (tab: TerminalTab) => void
   toggleBreakpoint: (line: number) => void
   toggleDebugSection: () => void
   toggleRegsMemSection: () => void
@@ -241,6 +245,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   showRightPanel: false,
   showTerminal: false,
   terminalMaximized: false,
+  terminalTab: 'TERMINAL',
   breakpoints: [],
   showDebugSection: false,
   showRegsMemSection: false,
@@ -646,6 +651,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   }),
   toggleTerminal: () => set((s) => ({ showTerminal: !s.showTerminal, terminalMaximized: false })),
   toggleTerminalMax: () => set((s) => ({ showTerminal: true, terminalMaximized: !s.terminalMaximized })),
+  setTerminalTab: (terminalTab) => set({ terminalTab }),
   toggleBreakpoint: (line) => {
     set((s) => ({
       breakpoints: s.breakpoints.includes(line) ? s.breakpoints.filter((l) => l !== line) : [...s.breakpoints, line].sort((a,b)=>a-b),
@@ -752,6 +758,15 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
     // A click on an already-finished program executes nothing: don't count it.
     const counted =
       snapshot.status === 'finished' ? 0 : Math.max(taken, mode === 'step' ? 1 : 0)
+    // Report the end of a run once, so the Debug Console has a closing event
+    // even when the program exits through syscall 10 (no error snapshot).
+    const finishedLine =
+      snapshot.status === 'finished' &&
+      mode !== 'reset' &&
+      mode !== 'assemble' &&
+      !prev.consoleLines.includes('Program finished.')
+        ? ['Program finished.']
+        : []
     return {
       registers: nextRegs,
       pc: snapshot.pc,
@@ -764,7 +779,7 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
             ascii: String.fromCharCode(...r.bytes),
           }))
         : prev.memory,
-      consoleLines: [...prev.consoleLines, ...trace, ...outLines, ...errLines],
+      consoleLines: [...prev.consoleLines, ...trace, ...outLines, ...errLines, ...finishedLine],
       changedRegs: changed,
       stepIndex: isReset ? 0 : prev.stepIndex + counted,
       cycles: isReset ? 0 : prev.cycles + counted,
@@ -799,6 +814,10 @@ async function ensureBridgeAssembled(): Promise<boolean> {
       machineCode: [],
       lintErrors: errors,
       statusMessage: `Assemble failed: ${errors.length} error${errors.length === 1 ? '' : 's'}`,
+      // Open the panel on the Problems tab so a failed Run always shows the
+      // reason instead of silently leaving the user in the terminal.
+      showTerminal: true,
+      terminalTab: 'PROBLEMS',
       consoleLines: [
         ...s.consoleLines,
         `Assemble failed with ${errors.length} error${errors.length === 1 ? '' : 's'}:`,
@@ -811,7 +830,13 @@ async function ensureBridgeAssembled(): Promise<boolean> {
   }
   assembledSource = source
   assembledInputsKey = inputsKey
-  useMothStore.setState({ machineCode: res.instructions ?? [], lintErrors: [], statusMessage: null })
+  useMothStore.setState((s) => ({
+    machineCode: res.instructions ?? [],
+    lintErrors: [],
+    statusMessage: null,
+    // Coming back from a failed assemble, show the program output again.
+    terminalTab: s.terminalTab === 'PROBLEMS' ? 'TERMINAL' : s.terminalTab,
+  }))
   applyBridgeSnapshot(res.state, 'assemble')
   // Sync any breakpoints toggled in the UI before the first assemble.
   for (const line of useMothStore.getState().breakpoints) {
