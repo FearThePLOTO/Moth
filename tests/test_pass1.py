@@ -100,3 +100,10 @@ def test_asciiz_stores_one_byte_per_character():
     assert program.errors == []
     assert program.data[0x10010000] == 0xE9
     assert program.data[0x10010001] == 0
+
+
+def test_asciiz_rejects_character_outside_latin1():
+    program = pass1(parse_lines('.data\n.asciiz "مرحبا"\n'))
+    assert len(program.errors) == 1
+    assert "Latin-1" in program.errors[0].message
+    assert 0x10010000 not in program.data

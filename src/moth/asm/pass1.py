@@ -212,8 +212,13 @@ def process_asciiz(
         add_error(errors, line, "Invalid .asciiz string")
         return data_address
 
-    # MARS stores each character as one byte, so non-ASCII text keeps its low byte.
-    encoded = bytes(ord(char) & 0xFF for char in value) + b"\x00"
+    # One byte per character (MARS-style). Characters outside Latin-1 have no
+    # single-byte form, so refuse them instead of silently truncating.
+    try:
+        encoded = value.encode("latin-1") + b"\x00"
+    except UnicodeEncodeError:
+        add_error(errors, line, "Invalid .asciiz string: character outside Latin-1")
+        return data_address
 
     for byte in encoded:
         data[data_address] = byte
