@@ -72,7 +72,7 @@ export function useCommandRegistry(): CommandRegistry {
   const stop = useMothStore((s) => s.stop)
   const reset = useMothStore((s) => s.reset)
   const status = useMothStore((s) => s.status)
-  const currentLine = useMothStore((s) => s.currentLine)
+  const cursorLine = useMothStore((s) => s.cursorLine)
   const toggleBreakpoint = useMothStore((s) => s.toggleBreakpoint)
   const setStatusMessage = useMothStore((s) => s.setStatusMessage)
   const toggleShortcutsHelp = useMothStore((s) => s.toggleShortcutsHelp)
@@ -120,9 +120,9 @@ export function useCommandRegistry(): CommandRegistry {
     { id: 'debug.stepOver', label: 'Step Over', category: 'Debug', shortcut: 'F10', enabled: !!fileName && status !== 'finished' && status !== 'running', run: () => { step(); notify('Stepped.') } },
     { id: 'debug.stepInto', label: 'Step Into', category: 'Debug', shortcut: 'F11', enabled: bridgeReady && !!fileName && status !== 'finished' && status !== 'running', run: () => { stepInto(); notify('Stepped into.') } },
     { id: 'debug.stepOut', label: 'Step Out', category: 'Debug', shortcut: 'Shift+F11', enabled: bridgeReady && !!fileName && status !== 'finished' && status !== 'running', run: () => { stepOut(); notify('Stepped out.') } },
-    { id: 'debug.toggleBreakpoint', label: 'Toggle Breakpoint', category: 'Debug', shortcut: 'F9', enabled: !!currentLine, run: () => {
-      if (!currentLine) { notify('No current line to toggle breakpoint.'); return }
-      toggleBreakpoint(currentLine); notify(`Toggled breakpoint at line ${currentLine}.`)
+    { id: 'debug.toggleBreakpoint', label: 'Toggle Breakpoint', category: 'Debug', shortcut: 'F9', enabled: !!fileName && !!cursorLine, run: () => {
+      if (!cursorLine) { notify('No current line to toggle breakpoint.'); return }
+      toggleBreakpoint(cursorLine); notify(`Toggled breakpoint at line ${cursorLine}.`)
     } },
 
     { id: 'help.shortcuts', label: 'Keyboard Shortcuts', category: 'Help', shortcut: 'F1', enabled: true, run: () => { toggleShortcutsHelp() } },
