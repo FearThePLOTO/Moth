@@ -78,6 +78,7 @@ interface BridgeObject {
   stepOver: () => Promise<BridgeSnapshot | string>
   run: () => Promise<BridgeSnapshot | string>
   runWithoutDebugging: () => Promise<BridgeSnapshot | string>
+  runToLine?: (line: number) => Promise<BridgeSnapshot | string>
   stop: () => Promise<BridgeSnapshot | string>
   submitInput: (value: number | string) => Promise<BridgeSnapshot | string>
   getState?: () => Promise<BridgeSnapshot | string>
@@ -97,6 +98,7 @@ interface PywebviewApi {
   stepOver: () => Promise<string>
   run: () => Promise<string>
   runWithoutDebugging: () => Promise<string>
+  runToLine?: (line: number) => Promise<string>
   stop: () => Promise<string>
   submitInput: (value: number | string) => Promise<string>
   getState: () => Promise<string>
@@ -140,6 +142,7 @@ function attachPywebviewBridge(): boolean {
     stepOver: () => pyApi.stepOver(),
     run: () => pyApi.run(),
     runWithoutDebugging: () => pyApi.runWithoutDebugging(),
+    runToLine: (line) => (pyApi.runToLine ? pyApi.runToLine(line) : Promise.resolve(JSON.stringify({ status: 'error', error: 'runToLine unavailable' }))),
     stop: () => pyApi.stop(),
     submitInput: (value) => pyApi.submitInput(value),
     getState: () => pyApi.getState(),
@@ -249,6 +252,11 @@ export async function bridgeRun(): Promise<BridgeSnapshot | null> {
 export async function bridgeRunWithoutDebugging(): Promise<BridgeSnapshot | null> {
   if (!(await initBridge()) || !bridgeObject) return null
   return asSnapshot(await bridgeObject.runWithoutDebugging())
+}
+
+export async function bridgeRunToLine(line: number): Promise<BridgeSnapshot | null> {
+  if (!(await initBridge()) || !bridgeObject?.runToLine) return null
+  return asSnapshot(await bridgeObject.runToLine(line))
 }
 
 export async function bridgeStop(): Promise<BridgeSnapshot | null> {

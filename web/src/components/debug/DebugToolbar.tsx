@@ -31,8 +31,8 @@ export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
         className={
           btnBase +
           (primary
-            ? ' text-[var(--green)] border-[#2f4a30] bg-[#121a13] hover:bg-[#182418] disabled:text-[var(--muted)] disabled:bg-[#141717]'
-            : ' border-[var(--line)] bg-[#141717] text-[var(--muted)] hover:text-[var(--text)] hover:border-[#3a4a3a]')
+            ? ' text-[var(--green)] border-[var(--green-line-2)] bg-[var(--green-bg)] hover:bg-[var(--green-bg-2)] disabled:text-[var(--muted)] disabled:bg-[var(--hover)]'
+            : ' border-[var(--line)] bg-[var(--hover)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--green-line-4)]')
         }
       >
         {icon}
@@ -54,8 +54,8 @@ export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
       </div>
 
       {waitingForInput && (
-        <div className="rounded-md border border-[#2d3f2c] bg-[#121a13] p-2">
-          <div className="text-[11px] text-[#eaffea] mb-1.5">
+        <div className="rounded-md border border-[var(--green-line)] bg-[var(--green-bg)] p-2">
+          <div className="text-[11px] text-[var(--green-text-2)] mb-1.5">
             Program is waiting for {inputLabel}:
           </div>
           <div className="flex items-center gap-1.5">
@@ -65,11 +65,11 @@ export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
               onChange={(e) => setPendingInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') submitInput() }}
               placeholder="Type a value, then Enter"
-              className="flex-1 min-w-0 mono text-[12px] bg-[#0d0f0f] border border-[var(--line)] rounded px-2 py-1.5 text-[var(--text)] placeholder:text-[#55605c] focus:outline-none focus:border-[#2f6a3a]"
+              className="flex-1 min-w-0 mono text-[12px] bg-[var(--surface)] border border-[var(--line)] rounded px-2 py-1.5 text-[var(--text)] placeholder:text-[var(--muted-3)] focus:outline-none focus:border-[var(--green-strong)]"
             />
             <button
               onClick={submitInput}
-              className="px-2.5 py-1.5 rounded-md border text-[12px] text-[var(--green)] border-[#2f4a30] bg-[#121a13] hover:bg-[#182418]"
+              className="px-2.5 py-1.5 rounded-md border text-[12px] text-[var(--green)] border-[var(--green-line-2)] bg-[var(--green-bg)] hover:bg-[var(--green-bg-2)]"
             >
               Send
             </button>
@@ -88,7 +88,7 @@ export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
       </div>
 
       {/* DEBUG group — dedicated section, separate from Run */}
-      <div className="rounded-lg border border-[#2d3f2c] bg-[#0e130e] p-2.5">
+      <div className="rounded-lg border border-[var(--green-line)] bg-[var(--green-bg-3)] p-2.5">
         <div className="flex items-center gap-1.5 text-[10px] tracking-[0.12em] text-[var(--accent)] mb-2">
           <Bug size={12} />
           <span>DEBUG</span>
@@ -99,11 +99,11 @@ export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
           {renderBtn('debug.stepOut', 'Step Out', <ArrowUp size={13} />)}
           {renderBtn('debug.toggleBreakpoint', 'Breakpoint', <Circle size={11} fill="currentColor" />)}
         </div>
-        <div className="text-[10px] text-[var(--muted)] mt-2">
-          {bridgeReady
-            ? 'Step Into / Step Out and Run Without Debugging use the real debugger.'
-            : 'Step Into / Step Out are available in the desktop build.'}
-        </div>
+        {!bridgeReady && (
+          <div className="text-[10px] text-[var(--muted)] mt-2">
+            Step Into / Step Out are available in the desktop build.
+          </div>
+        )}
       </div>
 
       {/* PROGRAM INPUT group — values consumed by read syscalls */}
@@ -116,7 +116,7 @@ export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
           rows={2}
           spellCheck={false}
           placeholder="Values for read syscalls, space-separated — e.g. 7 hello"
-          className="w-full mono text-[12px] bg-[#0d0f0f] border border-[var(--line)] rounded-md px-2 py-1.5 text-[var(--text)] placeholder:text-[#55605c] focus:outline-none focus:border-[#2f6a3a] resize-y"
+          className="w-full mono text-[12px] bg-[var(--surface)] border border-[var(--line)] rounded-md px-2 py-1.5 text-[var(--text)] placeholder:text-[var(--muted-3)] focus:outline-none focus:border-[var(--green-strong)] resize-y"
         />
         <div className="text-[10px] text-[var(--muted)] mt-1">
           Applied on the next Assemble / Run.

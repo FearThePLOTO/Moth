@@ -1,7 +1,6 @@
 import { useMothStore } from '../../store/useMothStore'
 
 export function StatusBar() {
-  const statusMessage = useMothStore((s) => s.statusMessage)
   const cursorLine = useMothStore((s) => s.cursorLine)
   const cursorColumn = useMothStore((s) => s.cursorColumn)
   const lintErrors = useMothStore((s) => s.lintErrors)
@@ -16,10 +15,7 @@ export function StatusBar() {
       : lintErrors.map((error) => `Line ${error.line}: ${error.message}`).join('\n')
 
   return (
-    <footer className="h-[30px] border-t border-[var(--line)] bg-[#0d0f0f] px-3 flex items-center justify-between text-[11px] text-[var(--muted)] gap-4 shrink-0">
-      <div className="flex items-center gap-4 min-w-0">
-        {statusMessage && <span className="text-[#cfe8c9] truncate">{statusMessage}</span>}
-      </div>
+    <footer className="h-[30px] border-t border-[var(--line)] bg-[var(--surface)] px-3 flex items-center justify-end text-[11px] text-[var(--muted)] gap-4 shrink-0">
       <div className="flex items-center gap-4 shrink-0">
         {bridgeReady && (lintErrors.length > 0 || lintingEnabled) && (
           <button
@@ -31,8 +27,8 @@ export function StatusBar() {
             }}
             className={
               lintErrors.length === 0
-                ? 'text-[#7fd06f] cursor-default'
-                : 'text-[#ff9a8a] hover:text-[#ffc0b5] cursor-pointer'
+                ? 'text-[var(--green-muted-3)] cursor-default'
+                : 'text-[var(--red-bright)] hover:text-[var(--red-bright-2)] cursor-pointer'
             }
           >
             {lintErrors.length === 0

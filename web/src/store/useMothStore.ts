@@ -1,10 +1,10 @@
 import { create } from 'zustand'
 import { sampleProgram } from '../data/sampleProgram'
-import { demoSteps, makeInitialMemory, makeInitialRegisters } from '../lib/demoSimulator'
-import type { MemoryRow, RegisterName, Registers, RunStatus, StepInfo } from '../types/moth'
+import { makeInitialMemory, makeInitialRegisters } from '../lib/machineDefaults'
+import type { MemoryRow, RegisterName, Registers, RunStatus } from '../types/moth'
 import {
   bridgeAssemble, bridgeAvailable, bridgeGetState, bridgeOpenFile, bridgeOpenFolder, bridgeReset, bridgeRun,
-  bridgeRunWithoutDebugging, bridgeSaveFile, bridgeStepInto, bridgeStepOut, bridgeStepOver,
+  bridgeRunToLine, bridgeRunWithoutDebugging, bridgeSaveFile, bridgeStepInto, bridgeStepOut, bridgeStepOver,
   bridgeStop, bridgeSubmitInput, bridgeToggleBreakpoint,
   getBridgeInstructions, initBridge, takeBridgeOutputDelta,
   type BridgeInstruction, type BridgeSnapshot, type LintError,
@@ -62,6 +62,7 @@ interface MothState {
   editorShowMinimap: boolean
   editorCenteredLayout: boolean
   editorLiveLinting: boolean
+  editorTheme: 'dark' | 'light'
   editorFullscreen: boolean
   cursorLine: number
   cursorColumn: number
@@ -95,6 +96,7 @@ interface MothState {
   toggleMinimap: () => void
   toggleCenteredLayout: () => void
   toggleLiveLinting: () => void
+  setEditorTheme: (theme: 'dark' | 'light') => void
   setLintErrors: (errors: LintError[]) => void
   toggleEditorFullscreen: () => void
   setEditorFullscreen: (v: boolean) => void
@@ -106,6 +108,7 @@ interface MothState {
   stepOut: () => void
   run: () => void
   runWithoutDebugging: () => void
+  runToCursor: () => void
   stop: () => void
   toggleExplorer: () => void
   toggleRightPanel: () => void
@@ -134,14 +137,6 @@ const initialFiles: Record<string, string> = {
 `,
 }
 
-function applyStep(regs: Registers, step: StepInfo): Registers {
-  const next = { ...regs }
-  for (const [k, v] of Object.entries(step.changes)) {
-    ;(next as any)[k] = v
-  }
-  return next
-}
-
 // --- Editor display settings (persisted separately from app layout) ---
 export const EDITOR_DEFAULT_FONT_SIZE = 15
 export const EDITOR_MIN_FONT_SIZE = 9
@@ -155,6 +150,7 @@ export interface EditorSettings {
   showMinimap: boolean
   centeredLayout: boolean
   liveLinting: boolean
+  theme: 'dark' | 'light'
 }
 
 export const defaultEditorSettings: EditorSettings = {
@@ -164,6 +160,7 @@ export const defaultEditorSettings: EditorSettings = {
   showMinimap: true,
   centeredLayout: false,
   liveLinting: true,
+  theme: 'dark',
 }
 
 export function clampFontSize(n: number): number {
@@ -186,6 +183,7 @@ export function loadEditorSettings(): EditorSettings {
       // edge-to-edge on launch; the CTR toggle still works per-session.
       centeredLayout: false,
       liveLinting: p.liveLinting !== false,
+      theme: p.theme === 'light' ? 'light' : 'dark',
     }
   } catch {
     return { ...defaultEditorSettings }
@@ -198,7 +196,7 @@ export function saveEditorSettings(s: EditorSettings) {
   } catch { /* storage unavailable */ }
 }
 
-function editorSettingsFromState(s: { editorFontSize: number; editorWordWrap: boolean; editorShowLineNumbers: boolean; editorShowMinimap: boolean; editorCenteredLayout: boolean; editorLiveLinting: boolean }): EditorSettings {
+function editorSettingsFromState(s: { editorFontSize: number; editorWordWrap: boolean; editorShowLineNumbers: boolean; editorShowMinimap: boolean; editorCenteredLayout: boolean; editorLiveLinting: boolean; editorTheme: 'dark' | 'light' }): EditorSettings {
   return {
     fontSize: s.editorFontSize,
     wordWrap: s.editorWordWrap,
@@ -206,19 +204,99 @@ function editorSettingsFromState(s: { editorFontSize: number; editorWordWrap: bo
     showMinimap: s.editorShowMinimap,
     centeredLayout: s.editorCenteredLayout,
     liveLinting: s.editorLiveLinting,
+    theme: s.editorTheme,
   }
 }
 
 const initialEditorSettings = loadEditorSettings()
 
+const WORKSPACE_KEY = 'moth-workspace-v1'
+interface WorkspaceState {
+  code: string
+  fileName: string
+  currentFilePath: string | null
+  filePaths: Record<string, string>
+  openedFiles: string[]
+  projectPath: string | null
+  projectName: string | null
+  files: Record<string, string>
+  openTabs: string[]
+  showExplorer: boolean
+  showRightPanel: boolean
+  showTerminal: boolean
+  terminalTab: TerminalTab
+  showDebugSection: boolean
+  showRegsMemSection: boolean
+  leftView: 'explorer' | 'search'
+}
+
+function loadWorkspaceState(): Partial<WorkspaceState> {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_KEY)
+    if (!raw) return {}
+    const p = JSON.parse(raw) as Partial<WorkspaceState>
+    if (!p || typeof p !== 'object') return {}
+    const files = p.files && typeof p.files === 'object' ? (p.files as Record<string, string>) : null
+    const fileName = typeof p.fileName === 'string' && p.fileName ? p.fileName : null
+    const code = typeof p.code === 'string' ? p.code : null
+    const openTabs = Array.isArray(p.openTabs) ? p.openTabs.filter((x): x is string => typeof x === 'string') : null
+    const out: Partial<WorkspaceState> = {}
+    if (files) out.files = files
+    if (fileName) out.fileName = fileName
+    if (code !== null) out.code = code
+    if (openTabs && openTabs.length) out.openTabs = openTabs
+    if (typeof p.currentFilePath === 'string' || p.currentFilePath === null) out.currentFilePath = p.currentFilePath ?? null
+    if (p.filePaths && typeof p.filePaths === 'object') out.filePaths = p.filePaths as Record<string, string>
+    if (Array.isArray(p.openedFiles)) out.openedFiles = p.openedFiles.filter((x): x is string => typeof x === 'string')
+    if (typeof p.projectPath === 'string' || p.projectPath === null) out.projectPath = p.projectPath ?? null
+    if (typeof p.projectName === 'string' || p.projectName === null) out.projectName = p.projectName ?? null
+    if (typeof p.showExplorer === 'boolean') out.showExplorer = p.showExplorer
+    if (typeof p.showRightPanel === 'boolean') out.showRightPanel = p.showRightPanel
+    if (typeof p.showTerminal === 'boolean') out.showTerminal = p.showTerminal
+    if (p.terminalTab === 'TERMINAL' || p.terminalTab === 'PROBLEMS' || p.terminalTab === 'DEBUG CONSOLE') out.terminalTab = p.terminalTab
+    if (typeof p.showDebugSection === 'boolean') out.showDebugSection = p.showDebugSection
+    if (typeof p.showRegsMemSection === 'boolean') out.showRegsMemSection = p.showRegsMemSection
+    if (p.leftView === 'explorer' || p.leftView === 'search') out.leftView = p.leftView
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function saveWorkspaceState(s: MothState) {
+  try {
+    const data: WorkspaceState = {
+      code: s.code,
+      fileName: s.fileName,
+      currentFilePath: s.currentFilePath,
+      filePaths: s.filePaths,
+      openedFiles: s.openedFiles,
+      projectPath: s.projectPath,
+      projectName: s.projectName,
+      files: s.files,
+      openTabs: s.openTabs,
+      showExplorer: s.showExplorer,
+      showRightPanel: s.showRightPanel,
+      showTerminal: s.showTerminal,
+      terminalTab: s.terminalTab,
+      showDebugSection: s.showDebugSection,
+      showRegsMemSection: s.showRegsMemSection,
+      leftView: s.leftView,
+    }
+    localStorage.setItem(WORKSPACE_KEY, JSON.stringify(data))
+  } catch { /* ignore */ }
+}
+
+const initialWorkspace = loadWorkspaceState()
+
 export const useMothStore = create<MothState>((set, get) => ({
-  code: initialFiles['main.asm'],
-  fileName: 'main.asm',
-  currentFilePath: null,
-  filePaths: {},
-  openedFiles: [],
-  projectPath: null,
-  projectName: null,
+  code: initialWorkspace.code ?? initialFiles['main.asm'],
+  fileName: initialWorkspace.fileName ?? 'main.asm',
+  currentFilePath: initialWorkspace.currentFilePath ?? null,
+  filePaths: initialWorkspace.filePaths ?? {},
+  openedFiles: initialWorkspace.openedFiles ?? [],
+  projectPath: initialWorkspace.projectPath ?? null,
+  projectName: initialWorkspace.projectName ?? null,
   machineCode: [],
   lintErrors: [],
   bridgeReady: false,
@@ -226,8 +304,8 @@ export const useMothStore = create<MothState>((set, get) => ({
   inputService: null,
   pendingInput: '',
   programInput: '',
-  files: initialFiles,
-  openTabs: ['main.asm'],
+  files: initialWorkspace.files ?? initialFiles,
+  openTabs: initialWorkspace.openTabs ?? ['main.asm'],
   status: 'ready',
   pc: 0x00400000,
   currentLine: null,
@@ -241,15 +319,15 @@ export const useMothStore = create<MothState>((set, get) => ({
   // Startup: only the code area is visible. Explorer, terminal and both
   // right-panel sections start hidden and are opened independently from
   // the activity bar (or edge drags / panel toggles).
-  showExplorer: false,
-  showRightPanel: false,
-  showTerminal: false,
+  showExplorer: initialWorkspace.showExplorer ?? false,
+  showRightPanel: initialWorkspace.showRightPanel ?? false,
+  showTerminal: initialWorkspace.showTerminal ?? false,
   terminalMaximized: false,
-  terminalTab: 'TERMINAL',
+  terminalTab: initialWorkspace.terminalTab ?? 'TERMINAL',
   breakpoints: [],
-  showDebugSection: false,
-  showRegsMemSection: false,
-  leftView: 'explorer',
+  showDebugSection: initialWorkspace.showDebugSection ?? false,
+  showRegsMemSection: initialWorkspace.showRegsMemSection ?? false,
+  leftView: initialWorkspace.leftView ?? 'explorer',
   revealRequest: null,
   searchHighlight: null,
   searchMode: 'find',
@@ -262,6 +340,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   editorShowMinimap: initialEditorSettings.showMinimap,
   editorCenteredLayout: initialEditorSettings.centeredLayout,
   editorLiveLinting: initialEditorSettings.liveLinting,
+  editorTheme: initialEditorSettings.theme,
   editorFullscreen: false,
   cursorLine: 1,
   cursorColumn: 1,
@@ -290,13 +369,17 @@ export const useMothStore = create<MothState>((set, get) => ({
     const idx = s.openTabs.indexOf(name)
     const openTabs = s.openTabs.filter((t) => t !== name)
     const files = { ...s.files, [s.fileName]: s.code }
+    // Diagnostics belong to the buffer that produced them. Closing the active
+    // file drops its errors too (editor markers, PROBLEMS tab, status bar);
+    // otherwise the red ✕ would keep pointing at a file that is gone.
+    const diagnostics = s.fileName === name ? { lintErrors: [] as LintError[] } : {}
     if (openTabs.length === 0) {
-      return { openTabs: [], fileName: '', code: '', files, currentFilePath: null }
+      return { openTabs: [], fileName: '', code: '', files, currentFilePath: null, ...diagnostics }
     }
     if (s.fileName !== name) return { openTabs, files }
     const nextName = openTabs[Math.max(0, idx - 1)] ?? openTabs[0]
     const code = files[nextName] ?? ''
-    return { openTabs, fileName: nextName, files: { ...files, [nextName]: code }, code, currentFilePath: s.filePaths[nextName] ?? null }
+    return { openTabs, fileName: nextName, files: { ...files, [nextName]: code }, code, currentFilePath: s.filePaths[nextName] ?? null, ...diagnostics }
   }),
   closeActiveTab: () => {
     const { fileName, closeTab } = get()
@@ -353,6 +436,10 @@ export const useMothStore = create<MothState>((set, get) => ({
     const editorLiveLinting = !s.editorLiveLinting
     saveEditorSettings({ ...editorSettingsFromState(s), liveLinting: editorLiveLinting })
     return { editorLiveLinting, lintErrors: editorLiveLinting ? s.lintErrors : [] }
+  }),
+  setEditorTheme: (editorTheme) => set((s) => {
+    saveEditorSettings({ ...editorSettingsFromState(s), theme: editorTheme })
+    return { editorTheme }
   }),
   setLintErrors: (errors) => set({ lintErrors: errors }),
   toggleEditorFullscreen: () => set((s) => ({ editorFullscreen: !s.editorFullscreen })),
@@ -497,18 +584,6 @@ export const useMothStore = create<MothState>((set, get) => ({
       })()
       return
     }
-    set({
-      status: 'ready',
-      pc: 0x00400000,
-      currentLine: null,
-      currentInstruction: '—',
-      registers: makeInitialRegisters(),
-      memory: makeInitialMemory(),
-      consoleLines: [...initialConsole, 'State reset.'],
-      changedRegs: [],
-      stepIndex: 0,
-      cycles: 0,
-    })
   },
 
   step: () => {
@@ -521,34 +596,6 @@ export const useMothStore = create<MothState>((set, get) => ({
       })()
       return
     }
-    const { stepIndex, registers, consoleLines, cycles, status } = get()
-    if (status === 'finished') return
-    if (stepIndex >= demoSteps.length) {
-      set({ status: 'finished', consoleLines: [...consoleLines, 'Program finished.'] })
-      return
-    }
-    const s = demoSteps[stepIndex]
-    const nextRegs = applyStep(registers, s)
-    const changed = Object.keys(s.changes)
-    const lines = [...consoleLines, `[0x${s.pc.toString(16).padStart(8,'0')}] ${s.instruction}  ; ${s.note}`]
-    if (s.instruction === 'syscall' && s.note.includes('print_string')) {
-      lines.push('> Hello from Moth!')
-    }
-    if (s.instruction === 'syscall' && s.note.includes('exit')) {
-      lines.push('Program exited (syscall 10).')
-    }
-    const done = stepIndex + 1 >= demoSteps.length
-    set({
-      registers: nextRegs,
-      pc: nextRegs.PC,
-      currentLine: s.line,
-      currentInstruction: s.instruction,
-      consoleLines: lines,
-      changedRegs: changed,
-      stepIndex: stepIndex + 1,
-      cycles: cycles + 1,
-      status: done ? 'finished' : 'paused',
-    })
   },
 
   stepInto: () => {
@@ -579,23 +626,37 @@ export const useMothStore = create<MothState>((set, get) => ({
     }
   },
 
+  runToCursor: () => {
+    const line = get().cursorLine
+    if (!line) return
+    if (bridgeAvailable()) {
+      if (get().status === 'running') return
+      void (async () => {
+        if (!(await ensureBridgeAssembled())) return
+        useMothStore.setState((s) => ({ status: 'running', consoleLines: [...s.consoleLines, `Running to line ${line}...`] }))
+        let snap = await bridgeRunToLine(line)
+        if (!snap) return
+        if (snap.status === 'running') {
+          for (let i = 0; i < 10000; i++) {
+            await new Promise((r) => setTimeout(r, 80))
+            const state = await bridgeGetState()
+            if (!state) break
+            snap = state
+            if (state.status !== 'running') break
+          }
+        }
+        applyBridgeSnapshot(snap, 'run')
+      })()
+      return
+    }
+  },
+
   run: () => {
     if (bridgeAvailable()) {
       if (get().status === 'running') return
       void runBridgeMode(false)
       return
     }
-    const runLoop = () => {
-      const { status, stepIndex } = get()
-      if (status === 'finished' || stepIndex >= demoSteps.length) {
-        set((s) => ({ status: 'finished', consoleLines: s.consoleLines.includes('Program finished.') ? s.consoleLines : [...s.consoleLines, 'Run complete.'] }))
-        return
-      }
-      get().step()
-      setTimeout(runLoop, 450)
-    }
-    set((s) => ({ status: 'running', consoleLines: [...s.consoleLines, 'Running...'] }))
-    setTimeout(runLoop, 200)
   },
 
   stop: () => {
@@ -618,19 +679,22 @@ export const useMothStore = create<MothState>((set, get) => ({
       const trimmed = raw.trim()
       const n = Number(trimmed)
       if (trimmed === '' || !Number.isFinite(n)) {
-        get().setStatusMessage('Enter an integer value.')
+        useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, 'Enter an integer value.'] }))
         return
       }
       value = Math.trunc(n)
     } else {
       if (raw === '') {
-        get().setStatusMessage('Enter a value.')
+        useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, 'Enter a value.'] }))
         return
       }
       value = raw
     }
     const resumeRun = waitingResumeRun
     void (async () => {
+      // Echo what the user typed into the transcript (`<` marks input lines,
+      // `>` marks program output), so the I/O history reads like a terminal.
+      useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `< ${raw}`] }))
       await bridgeSubmitInput(value)
       set({ waitingForInput: false, inputService: null, pendingInput: '' })
       // Continue automatically: a Run resumes, a Step retries the waiting
@@ -843,4 +907,13 @@ async function ensureBridgeAssembled(): Promise<boolean> {
     await bridgeToggleBreakpoint(line)
   }
   return true
+}
+
+// Persist the workspace (open files/layout) so the session restores on next launch.
+if (typeof window !== 'undefined') {
+  let saveTimer: number | null = null
+  useMothStore.subscribe((state) => {
+    if (saveTimer) window.clearTimeout(saveTimer)
+    saveTimer = window.setTimeout(() => saveWorkspaceState(state), 400)
+  })
 }

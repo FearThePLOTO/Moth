@@ -491,6 +491,84 @@ class MothApi:
     def runWithoutDebugging(self) -> str:
         return self._start_run(True)
 
+    def runToLine(self, line: int) -> str:
+        """Run until execution reaches `line` (or stops/breaks/errors/finishes)."""
+        with self._lock:
+            dbg = self._debugger
+            if dbg is None:
+                return json.dumps(self._snapshot())
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            self._stop_requested.clear()
+            self._last_run = None
+            self._trace = []
+            self._executed_steps = 0
+            thread = threading.Thread(
+                target=self._execute_run_to_line,
+                args=(int(line),),
+                daemon=True,
+                name="moth-run-to-line",
+            )
+            self._run_thread = thread
+            thread.start()
+        return json.dumps(self._snapshot("running"))
+
+    def _execute_run_to_line(self, target_line: int) -> None:
+        dbg = self._debugger
+        if dbg is None:
+            return
+        stopped = False
+        error_text: str | None = None
+        final_status = "paused"
+        final_error: str | None = None
+        try:
+            with self._tracing(dbg, cancellable=True):
+                steps = 0
+                while steps < DEFAULT_MAX_STEPS:
+                    if self._stop_requested.is_set():
+                        raise _RunStopped
+                    # Stop when we're already on the requested source line.
+                    current = dbg.program.line_for_address(dbg.pc)
+                    if steps > 0 and current == target_line:
+                        final_status, final_error = "paused", None
+                        break
+                    event = dbg.step()
+                    steps += event.steps
+                    err = str(event.error) if event.error is not None else None
+                    if self._input_needed(dbg, err):
+                        self._waiting_for_input = True
+                        self._last_run = {"status": "input", "steps": steps, "error": None}
+                        return
+                    if event.reason != "step":
+                        final_status, final_error = self._normalize(event)
+                        break
+                    if dbg.halted:
+                        final_status, final_error = "finished", None
+                        break
+                    if dbg.pc in dbg.breakpoints:
+                        final_status, final_error = "breakpoint", None
+                        break
+                    if dbg.program.line_for_address(dbg.pc) == target_line:
+                        final_status, final_error = "paused", None
+                        break
+                else:
+                    final_status, final_error = "step_limit", None
+        except _RunStopped:
+            stopped = True
+        except Exception as exc:
+            error_text = str(exc)
+
+        if stopped:
+            self._last_run = {"status": "stopped", "steps": self._executed_steps, "error": None}
+        elif error_text is not None:
+            self._last_run = {"status": "error", "steps": self._executed_steps, "error": error_text}
+        else:
+            self._last_run = {
+                "status": final_status,
+                "steps": self._executed_steps,
+                "error": final_error,
+            }
+
     def getState(self) -> str:
         if self._run_active():
             return json.dumps(self._snapshot("running", steps=self._executed_steps))
@@ -680,6 +758,7 @@ def main() -> int:
             height=900,
             min_size=(900, 600),
             background_color="#0a0a0a",
+            text_select=True,
         )
         api._window = window
     else:
@@ -695,6 +774,7 @@ def main() -> int:
             js_api=api,
             width=800,
             height=400,
+            text_select=True,
         )
         api._window = window
     webview.start(debug=False)
