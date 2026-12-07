@@ -65,6 +65,23 @@ def test_run_stops_at_breakpoint_with_trace():
     assert len(snap["trace"]) == 1
 
 
+def test_run_to_line_stops_at_target_line():
+    api = _assembled_api()
+
+    started = json.loads(api.runToLine(5))
+    assert started["status"] == "running"
+
+    snap = _wait_for_run(api)
+
+    assert snap["status"] == "paused"
+    assert snap["error"] is None
+    assert snap["line"] == 5
+    assert snap["pc"] == 0x00400004
+    # Line 4 executed, the target line itself not yet.
+    assert snap["registers"]["$v0"] == 4
+    assert snap["registers"]["$a0"] == 0
+
+
 def test_reset_restores_initial_state():
     api = _assembled_api()
     json.loads(api.step())

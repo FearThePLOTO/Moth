@@ -528,7 +528,7 @@ class MothApi:
                     if self._stop_requested.is_set():
                         raise _RunStopped
                     # Stop when we're already on the requested source line.
-                    current = dbg.program.line_for_address(dbg.pc)
+                    current = dbg.current_line
                     if steps > 0 and current == target_line:
                         final_status, final_error = "paused", None
                         break
@@ -548,7 +548,7 @@ class MothApi:
                     if dbg.pc in dbg.breakpoints:
                         final_status, final_error = "breakpoint", None
                         break
-                    if dbg.program.line_for_address(dbg.pc) == target_line:
+                    if dbg.current_line == target_line:
                         final_status, final_error = "paused", None
                         break
                 else:
