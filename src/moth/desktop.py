@@ -356,8 +356,10 @@ class MothApi:
     def step(self) -> str:
         with self._lock:
             dbg = self._debugger
-            if dbg is None or self._run_active():
+            if dbg is None:
                 return json.dumps(self._snapshot())
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
             with self._tracing(dbg):
                 event = dbg.step()
             error = str(event.error) if event.error is not None else None
@@ -374,8 +376,10 @@ class MothApi:
     def stepOut(self) -> str:
         with self._lock:
             dbg = self._debugger
-            if dbg is None or self._run_active():
+            if dbg is None:
                 return json.dumps(self._snapshot())
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
             if not dbg.call_stack:
                 with self._tracing(dbg):
                     event = dbg.step()
@@ -416,8 +420,10 @@ class MothApi:
     def stepOver(self) -> str:
         with self._lock:
             dbg = self._debugger
-            if dbg is None or self._run_active():
+            if dbg is None:
                 return json.dumps(self._snapshot())
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
             with self._tracing(dbg):
                 event = dbg.step_over()
             error = str(event.error) if event.error is not None else None
@@ -499,13 +505,15 @@ class MothApi:
                 return json.dumps(self._snapshot())
             if self._run_active():
                 return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            if isinstance(line, bool) or not isinstance(line, int) or line < 1:
+                return json.dumps(self._snapshot())
             self._stop_requested.clear()
             self._last_run = None
             self._trace = []
             self._executed_steps = 0
             thread = threading.Thread(
                 target=self._execute_run_to_line,
-                args=(int(line),),
+                args=(line,),
                 daemon=True,
                 name="moth-run-to-line",
             )
@@ -605,6 +613,8 @@ class MothApi:
         with self._lock:
             if self._run_active():
                 return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            if isinstance(line, bool) or not isinstance(line, int) or line < 1:
+                return json.dumps(self._snapshot())
             self._trace = []
             dbg = self._debugger
             if dbg is not None:

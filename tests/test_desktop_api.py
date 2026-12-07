@@ -82,6 +82,42 @@ def test_run_to_line_stops_at_target_line():
     assert snap["registers"]["$a0"] == 0
 
 
+def test_toggle_breakpoint_ignores_non_integer_lines():
+    api = _assembled_api()
+
+    for bad in ("x", None, -1, 2.5, True):
+        snap = json.loads(api.toggleBreakpoint(bad))
+        assert snap["breakpoints"] == []
+
+    snap = json.loads(api.toggleBreakpoint(5))
+    assert snap["breakpoints"] == [0x00400004]
+
+
+def test_run_to_line_ignores_non_integer_lines():
+    api = _assembled_api()
+
+    for bad in ("x", None, -1, 2.5, True):
+        snap = json.loads(api.runToLine(bad))
+        assert snap["status"] != "running"
+        assert snap["pc"] == 0x00400000
+
+
+def test_step_during_run_returns_running_snapshot():
+    api = MothApi()
+    result = json.loads(api.assemble(".text\nmain:\nloop:\n    j loop\n"))
+    assert result["errors"] == []
+
+    started = json.loads(api.run())
+    assert started["status"] == "running"
+
+    snap = json.loads(api.step())
+    assert snap["status"] == "running"
+
+    json.loads(api.stop())
+    snap = _wait_for_run(api)
+    assert snap["status"] == "stopped"
+
+
 def test_reset_restores_initial_state():
     api = _assembled_api()
     json.loads(api.step())
