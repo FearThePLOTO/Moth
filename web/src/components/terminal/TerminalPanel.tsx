@@ -43,19 +43,34 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
 
   return (
     <section style={{ height: maximized ? '100%' : height }} className={`border-t border-[var(--line)] bg-[#0d0f0f] flex flex-col min-h-0 ${maximized ? 'flex-1' : 'shrink-0'}`}>
-      <div className="h-[34px] border-b border-[var(--line)] flex items-center gap-4 px-3 text-[12px]">
-        {TABS.map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`py-2 border-b ${tab === t ? 'text-[var(--text)] border-[var(--accent)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)]'}`}
-          >
-            {t}
-            {t === 'PROBLEMS' && lintErrors.length > 0 && (
-              <span className="ml-1 text-[var(--red)]">({lintErrors.length})</span>
-            )}
-          </button>
-        ))}
+      <div className="h-[34px] border-b border-[var(--line)] flex items-center gap-1 px-3 text-[12px]" role="tablist" aria-label="Output panel">
+        {TABS.map((t) => {
+          const active = tab === t
+          return (
+            <button
+              key={t}
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(t)}
+              className={`relative h-full px-3 border-b-2 rounded-t-[4px] transition-colors ${
+                active
+                  ? 'text-[var(--accent)] bg-[var(--accent-soft)] border-[var(--accent)] font-medium'
+                  : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[#141717]'
+              }`}
+            >
+              {t}
+              {t === 'PROBLEMS' && lintErrors.length > 0 && (
+                <span
+                  className={`ml-1.5 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full text-[10px] leading-none ${
+                    active ? 'bg-[var(--red)] text-[#0d0f0f]' : 'bg-[#3a2222] text-[var(--red)]'
+                  }`}
+                >
+                  {lintErrors.length}
+                </span>
+              )}
+            </button>
+          )
+        })}
         <span className="ml-auto text-[10px] text-[#7f8a86] mono">{bridgeReady ? 'moth desktop' : 'moth demo'}</span>
         <button onClick={toggleTerminalMax} title={maximized ? 'Restore panel size' : 'Maximize panel'} className="ml-2 text-[var(--muted)] hover:text-[var(--text)]">
           {maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
