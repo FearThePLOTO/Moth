@@ -67,6 +67,11 @@ export function Explorer({ width }: { width?: number }) {
   const openProjectFolder = useMothStore((s) => s.openProjectFolder)
   const [closedFolders, setClosedFolders] = useState<Set<string>>(new Set())
   const [projectOpen, setProjectOpen] = useState(true)
+  const [tree, setTree] = useState<Node[]>(initialTree)
+  const [hoverActions, setHoverActions] = useState(false)
+  const [menu, setMenu] = useState<{ x: number; y: number; target?: string } | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [renameValue, setRenameValue] = useState('')
 
   // Keep the tree in sync with the store's file map: a file opened from
   // disk (Open File) must show up in Explorer. The seeded demo files stay
@@ -93,11 +98,6 @@ export function Explorer({ width }: { width?: number }) {
         : prev
     })
   }, [projectFiles, projectPath, openedFiles])
-  const [tree, setTree] = useState<Node[]>(initialTree)
-  const [hoverActions, setHoverActions] = useState(false)
-  const [menu, setMenu] = useState<{ x: number; y: number; target?: string } | null>(null)
-  const [renaming, setRenaming] = useState<string | null>(null)
-  const [renameValue, setRenameValue] = useState('')
 
   useEffect(() => {
     const close = () => setMenu(null)

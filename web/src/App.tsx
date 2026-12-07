@@ -6,6 +6,7 @@ import { Explorer } from './components/layout/Explorer'
 import { SearchPanel } from './components/layout/SearchPanel'
 import { StatusBar } from './components/layout/StatusBar'
 import { ShortcutsHelpModal } from './components/layout/ShortcutsHelpModal'
+import { SettingsModal } from './components/layout/SettingsModal'
 import { EditorPanel } from './components/editor/EditorPanel'
 import { TerminalPanel } from './components/terminal/TerminalPanel'
 import { DebugToolbar } from './components/debug/DebugToolbar'
@@ -66,6 +67,7 @@ export default function App() {
   const editorFullscreen = useMothStore((s) => s.editorFullscreen)
   const setEditorFullscreen = useMothStore((s) => s.setEditorFullscreen)
   const showShortcutsHelp = useMothStore((s) => s.showShortcutsHelp)
+  const showSettings = useMothStore((s) => s.showSettings)
   const showDebugSection = useMothStore((s) => s.showDebugSection)
   const showRegsMemSection = useMothStore((s) => s.showRegsMemSection)
   const toggleRegsMemSection = useMothStore((s) => s.toggleRegsMemSection)
@@ -340,6 +342,7 @@ export default function App() {
         </div>
         <StatusBar />
         {showShortcutsHelp && <ShortcutsHelpModal />}
+        {showSettings && <SettingsModal />}
       </div>
     </div>
   )

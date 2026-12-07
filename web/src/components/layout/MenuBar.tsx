@@ -4,7 +4,7 @@ import type { Command, CommandRegistry } from '../../lib/commands'
 import { useMothStore } from '../../store/useMothStore'
 
 const menus: { label: string; ids: Array<Command['id'] | '-'> }[] = [
-  { label: 'File', ids: ['file.new', 'file.open', 'file.openFolder', 'file.save', 'file.saveAs', 'file.closeTab'] },
+  { label: 'File', ids: ['file.new', 'file.open', 'file.openFolder', 'file.save', 'file.saveAs', 'file.saveAll', 'file.closeTab'] },
   { label: 'Edit', ids: ['edit.undo', 'edit.redo', 'edit.find', 'edit.replace'] },
   { label: 'View', ids: ['view.toggleExplorer', 'view.toggleTerminal', 'view.toggleRightPanel', '-', 'view.zoomIn', 'view.zoomOut', 'view.resetZoom', '-', 'view.toggleWordWrap', 'view.toggleLineNumbers', 'view.toggleMinimap', 'view.toggleCenteredLayout', '-', 'view.toggleFullscreen'] },
   { label: 'Run', ids: ['run.assemble', 'run.run', 'run.runNoDebug', '-', 'run.stop', 'run.restart'] },

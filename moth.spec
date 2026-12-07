@@ -43,6 +43,8 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="MothIDE",
+    icon="moth.ico",
+    version="version_info.txt",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

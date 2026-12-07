@@ -49,6 +49,7 @@ interface MothState {
   searchMode: 'find' | 'replace'
   statusMessage: string | null
   showShortcutsHelp: boolean
+  showSettings: boolean
   // Editor display settings (zoom/wrap/line numbers/minimap/centered/fullscreen)
   editorFontSize: number
   editorWordWrap: boolean
@@ -66,6 +67,7 @@ interface MothState {
   openFileDialog: () => void
   openProjectFolder: () => void
   saveToDisk: (saveAs?: boolean) => void
+  saveAllToDisk: () => void
   createFile: () => void
   closeTab: (name: string) => void
   closeActiveTab: () => void
@@ -74,6 +76,8 @@ interface MothState {
   setStatusMessage: (msg: string | null) => void
   setShowShortcutsHelp: (v: boolean) => void
   toggleShortcutsHelp: () => void
+  setShowSettings: (v: boolean) => void
+  toggleSettings: () => void
   requestReveal: (file: string, line: number) => void
   setSearchHighlight: (h: { query: string; caseSensitive: boolean; wholeWord: boolean; useRegex: boolean } | null) => void
   increaseFontSize: () => void
@@ -236,6 +240,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   searchMode: 'find',
   statusMessage: null,
   showShortcutsHelp: false,
+  showSettings: false,
   editorFontSize: initialEditorSettings.fontSize,
   editorWordWrap: initialEditorSettings.wordWrap,
   editorShowLineNumbers: initialEditorSettings.showLineNumbers,
@@ -286,6 +291,8 @@ export const useMothStore = create<MothState>((set, get) => ({
   setStatusMessage: (msg) => set({ statusMessage: msg }),
   setShowShortcutsHelp: (v) => set({ showShortcutsHelp: v }),
   toggleShortcutsHelp: () => set((s) => ({ showShortcutsHelp: !s.showShortcutsHelp })),
+  setShowSettings: (v) => set({ showSettings: v }),
+  toggleSettings: () => set((s) => ({ showSettings: !s.showSettings })),
   requestReveal: (file, line) => set((s) => ({
     ...(() => {
       const files = { ...s.files, [s.fileName]: s.code }
@@ -432,6 +439,22 @@ export const useMothStore = create<MothState>((set, get) => ({
         consoleLines: [...get().consoleLines, `Opened project ${res.name ?? ''} (${entries.length} files).`],
       })
       await ensureBridgeAssembled()
+    })()
+  },
+
+  saveAllToDisk: () => {
+    if (!bridgeAvailable()) return
+    void (async () => {
+      const { files, filePaths, openTabs, code, fileName } = get()
+      let saved = 0
+      for (const name of openTabs) {
+        const path = filePaths[name]
+        if (!path) continue
+        const content = name === fileName ? code : (files[name] ?? '')
+        const res = await bridgeSaveFile(path, content, name)
+        if (res && !res.cancelled) saved += 1
+      }
+      set((s) => ({ consoleLines: [...s.consoleLines, `Saved ${saved} file(s).`] }))
     })()
   },
 

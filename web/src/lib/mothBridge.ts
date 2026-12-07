@@ -1,11 +1,9 @@
 // Desktop bridge client.
 //
-// Primary shell: pywebview (moth.desktop). Pywebview injects
-// `window.pywebview.api` with the Python MothApi methods; calls return
-// Promises. We also keep a QWebChannel fallback for the experimental
-// QtWebEngine shell (desktop_qt.py): Qt injects `window.qt.webChannelTransport`.
-// In a plain browser neither exists, so every function here returns
-// null/false and the store falls back to the built-in demo simulator.
+// The desktop shell is pywebview (moth.desktop): it injects
+// `window.pywebview.api` with the Python MothApi methods, and calls return
+// Promises. In a plain browser that object never exists, so every function
+// here returns null/false and the store falls back to the demo simulator.
 
 export interface BridgeSnapshot {
   status: string
@@ -64,11 +62,6 @@ export interface BridgeProjectResult {
   error?: string
 }
 
-interface BridgeTransport {
-  send: (message: string) => void
-  onmessage: ((event: { data: string }) => void) | null
-}
-
 interface BridgeObject {
   assemble: (source: string, inputs: (number | string)[]) => Promise<BridgeAssembleResult | string>
   reset: () => Promise<BridgeSnapshot | string>
@@ -107,60 +100,18 @@ interface PywebviewApi {
 
 declare global {
   interface Window {
-    qt?: { webChannelTransport?: BridgeTransport }
     pywebview?: { api: PywebviewApi }
     mothBridge?: BridgeObject
   }
 }
 
-class MiniChannel {
-  private transport: BridgeTransport
-  private objects: Record<string, unknown> = {}
-  private pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>()
-  private nextId = 1
-  ready: Promise<void>
-  private resolveReady!: () => void
-
-  constructor(transport: BridgeTransport) {
-    this.transport = transport
-    this.ready = new Promise<void>((resolve) => { this.resolveReady = resolve })
-    transport.onmessage = (event) => {
-      let msg: { type?: string; objects?: Record<string, unknown>; callbackId?: number; data?: unknown }
-      try { msg = JSON.parse(event.data) } catch { return }
-      if (msg.type === 'init') {
-        this.objects = msg.objects ?? {}
-        this.resolveReady()
-      } else if (msg.type === 'response' && typeof msg.callbackId === 'number') {
-        const pending = this.pending.get(msg.callbackId)
-        if (pending) {
-          this.pending.delete(msg.callbackId)
-          pending.resolve(msg.data)
-        }
-      }
-    }
-  }
-
-  hasObject(name: string): boolean {
-    return name in this.objects
-  }
-
-  invoke(object: string, method: string, ...args: unknown[]): Promise<unknown> {
-    const id = this.nextId++
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
-      this.transport.send(JSON.stringify({ type: 'invokeMethod', object, method, args, callbackId: id }))
-    })
-  }
-}
-
-let channelPromise: Promise<boolean> | null = null
 let bridgeObject: BridgeObject | null = null
 let cachedInstructions: BridgeInstruction[] = []
 let lastOutput = ''
 
 export function bridgeAvailable(): boolean {
   if (typeof window === 'undefined') return false
-  return !!window.pywebview?.api || !!window.qt?.webChannelTransport
+  return !!window.pywebview?.api
 }
 
 // pywebview injects its API after page load and fires `pywebviewready`.
@@ -226,45 +177,8 @@ export function resetBridgeOutputTracking() {
 }
 
 export async function initBridge(): Promise<boolean> {
-  // Preferred shell: pywebview (system WebView, no bundled Chromium).
   // Never cache a failure: the API may be injected after the first attempt.
-  if (attachPywebviewBridge()) return true
-  // QWebChannel fallback for the experimental Qt shell.
-  if (!window.qt?.webChannelTransport) return false
-  if (!channelPromise) {
-    channelPromise = (async () => {
-      const transport = window.qt!.webChannelTransport!
-      const channel = new MiniChannel(transport)
-      const timeout = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('QWebChannel init timed out')), 4000),
-      )
-      await Promise.race([channel.ready, timeout])
-      if (!channel.hasObject('mothBridge')) return false
-      bridgeObject = {
-        assemble: (source, inputs) => channel.invoke('mothBridge', 'assemble', source, inputs) as Promise<BridgeAssembleResult>,
-        reset: () => channel.invoke('mothBridge', 'reset') as Promise<BridgeSnapshot>,
-        step: () => channel.invoke('mothBridge', 'step') as Promise<BridgeSnapshot>,
-        stepInto: () => channel.invoke('mothBridge', 'stepInto') as Promise<BridgeSnapshot>,
-        stepOut: () => channel.invoke('mothBridge', 'stepOut') as Promise<BridgeSnapshot>,
-        stepOver: () => channel.invoke('mothBridge', 'stepOver') as Promise<BridgeSnapshot>,
-        run: () => channel.invoke('mothBridge', 'run') as Promise<BridgeSnapshot>,
-        runWithoutDebugging: () => channel.invoke('mothBridge', 'runWithoutDebugging') as Promise<BridgeSnapshot>,
-        stop: () => channel.invoke('mothBridge', 'stop') as Promise<BridgeSnapshot>,
-        submitInput: (value) => channel.invoke('mothBridge', 'submitInput', value) as Promise<BridgeSnapshot>,
-        getState: () => channel.invoke('mothBridge', 'getState') as Promise<BridgeSnapshot>,
-        toggleBreakpoint: (line) => channel.invoke('mothBridge', 'toggleBreakpoint', line) as Promise<BridgeSnapshot>,
-        openFile: () => channel.invoke('mothBridge', 'openFile') as Promise<BridgeFileResult>,
-        saveFile: (path, content, suggestedName) => channel.invoke('mothBridge', 'saveFile', path, content, suggestedName) as Promise<BridgeFileResult>,
-        openFolder: () => channel.invoke('mothBridge', 'openFolder') as Promise<BridgeProjectResult>,
-      }
-      window.mothBridge = bridgeObject
-      return true
-    })().catch(() => {
-      channelPromise = null
-      return false
-    })
-  }
-  return channelPromise
+  return attachPywebviewBridge()
 }
 
 function asSnapshot(raw: BridgeSnapshot | string): BridgeSnapshot {

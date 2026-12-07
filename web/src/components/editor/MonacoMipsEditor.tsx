@@ -1,10 +1,21 @@
 import { useEffect, useRef } from 'react'
 import * as monaco from 'monaco-editor'
+import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
 import { registerMipsLanguage, MIPS_LANGUAGE_ID } from '../../lib/mipsLanguage'
 import { defineMothTheme, MOTH_THEME } from '../../lib/mothTheme'
 import { useMothStore } from '../../store/useMothStore'
 
-// Monarch-only MIPS highlighting runs on the main thread; no language-service worker needed.
+// Monaco needs a worker factory. Without it the ESM build tries to import
+// webWorkerBootstrap.js at runtime and fails in the bundled app. The MIPS
+// language is Monarch-only, so the generic editor worker is all we need.
+declare global {
+  interface Window {
+    MonacoEnvironment?: monaco.Environment
+  }
+}
+window.MonacoEnvironment = {
+  getWorker: () => new EditorWorker(),
+}
 
 let registered = false
 

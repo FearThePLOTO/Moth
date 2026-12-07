@@ -10,6 +10,7 @@ export function ActivityBar() {
   const toggleDebugSection = useMothStore((s) => s.toggleDebugSection)
   const toggleRegsMemSection = useMothStore((s) => s.toggleRegsMemSection)
   const setLeftView = useMothStore((s) => s.setLeftView)
+  const toggleSettings = useMothStore((s) => s.toggleSettings)
 
   // Each activity-bar icon independently toggles its own right-panel section:
   // Bug = Run & Debug, Cpu = Registers/Memory. Both may be on at once
@@ -56,7 +57,7 @@ export function ActivityBar() {
           </button>
         ))}
       </div>
-      <button title="Settings (coming soon)" onClick={() => useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, 'Settings are not available in this MVP yet.'] }))} className="w-10 h-10 rounded-lg flex items-center justify-center text-[#7f8a86] hover:text-[var(--text)] hover:bg-[#141616]">
+      <button title="Settings" onClick={toggleSettings} className="w-10 h-10 rounded-lg flex items-center justify-center text-[#7f8a86] hover:text-[var(--text)] hover:bg-[#141616]">
         <Settings size={18} />
       </button>
     </aside>
