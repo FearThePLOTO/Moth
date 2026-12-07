@@ -120,10 +120,6 @@ export function SettingsModal() {
             Keyboard Shortcuts
           </button>
         </div>
-
-        <div className="px-4 py-2 border-t border-[var(--line)] text-[10px] text-[var(--muted-2)]">
-          Saved automatically.
-        </div>
       </div>
     </div>
   )
