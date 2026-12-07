@@ -17,6 +17,9 @@ export function registerMipsLanguage(monaco: typeof Monaco) {
     monaco.languages.register({ id: MIPS_LANGUAGE_ID })
   }
 
+  // One token class per thing the assembler understands, so the editor can
+  // give each its own color: instructions, directives, registers, labels,
+  // numbers, strings, character literals and comments.
   monaco.languages.setMonarchTokensProvider(MIPS_LANGUAGE_ID, {
     ignoreCase: true,
     instructions: instructionMnemonics,
@@ -24,20 +27,24 @@ export function registerMipsLanguage(monaco: typeof Monaco) {
     tokenizer: {
       root: [
         [/#.*$/, 'comment'],
-        [/".*?"/, 'string'],
+        [/\s+/, 'white'],
+        // Complete strings, escaped quotes included, and unterminated ones up
+        // to the end of the line (a MIPS string cannot span lines).
+        [/"(?:\\.|[^"\\])*"/, 'string'],
+        [/"(?:\\.|[^"\\])*$/, 'string'],
         [/'[^']*'/, 'string'],
-        [/\b\d+\b/, 'number'],
-        [/\b0x[0-9a-fA-F]+\b/, 'number'],
-        [/-?\b\d+\b/, 'number'],
-        [/\$[a-z0-9]+/, { cases: { '@registers': 'variable.predefined', '@default': 'variable' } }],
+        [/\.[a-zA-Z_]\w*/, 'keyword.directive'],
         [/\b[a-zA-Z_.$][\w.$]*:/, 'type.identifier'],
-        [/\.[a-zA-Z_]\w*/, 'keyword'],
+        [/\$[a-z0-9]+/, { cases: { '@registers': 'variable.predefined', '@default': 'variable' } }],
         [/\b[a-zA-Z_.$][\w.$]*\b/, {
           cases: {
             '@instructions': 'keyword',
             '@default': 'identifier',
           },
         }],
+        [/\b0[xX][0-9a-fA-F]+\b/, 'number.hex'],
+        [/\b0[bB][01]+\b/, 'number.binary'],
+        [/-?\b\d+\b/, 'number'],
         [/[,:()]/, 'delimiter'],
       ],
     },
