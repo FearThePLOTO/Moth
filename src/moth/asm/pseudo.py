@@ -90,8 +90,12 @@ def _split(operands, expected_count):
     if operands.strip():
         result.append("".join(current).strip())
 
-    if len(result) != expected_count or any(item == "" for item in result):
+    if len(result) != expected_count:
         raise ValueError(f"expected {expected_count} operands, got {len(result)}")
+    # A trailing/duplicated comma still yields the right count, but an empty
+    # operand would otherwise be reported as "expected 2 operands, got 2".
+    if any(item == "" for item in result):
+        raise ValueError("expected operand, found an empty value")
 
     return result
 

@@ -788,10 +788,22 @@ async function ensureBridgeAssembled(): Promise<boolean> {
   const res = await bridgeAssemble(source, inputs)
   if (!res) return false
   if (res.errors.length) {
+    const errors = res.errors
+    const current = useMothStore.getState()
+    // Surface the assembler's diagnostics everywhere the user looks: the
+    // Problems panel and status bar read lintErrors, the editor draws markers
+    // from the same list, and we jump to the first broken line.
+    current.requestReveal(current.fileName, errors[0].line)
     useMothStore.setState((s) => ({
       status: 'error',
       machineCode: [],
-      consoleLines: [...s.consoleLines, ...res.errors.map((e) => `Line ${e.line}: ${e.message}`)],
+      lintErrors: errors,
+      statusMessage: `Assemble failed: ${errors.length} error${errors.length === 1 ? '' : 's'}`,
+      consoleLines: [
+        ...s.consoleLines,
+        `Assemble failed with ${errors.length} error${errors.length === 1 ? '' : 's'}:`,
+        ...errors.map((e) => `Line ${e.line}: ${e.message}`),
+      ],
     }))
     assembledSource = null
     assembledInputsKey = null
@@ -799,7 +811,7 @@ async function ensureBridgeAssembled(): Promise<boolean> {
   }
   assembledSource = source
   assembledInputsKey = inputsKey
-  useMothStore.setState({ machineCode: res.instructions ?? [] })
+  useMothStore.setState({ machineCode: res.instructions ?? [], lintErrors: [], statusMessage: null })
   applyBridgeSnapshot(res.state, 'assemble')
   // Sync any breakpoints toggled in the UI before the first assemble.
   for (const line of useMothStore.getState().breakpoints) {

@@ -78,3 +78,13 @@ def test_lint_reports_every_error_in_the_file():
     )
     errors = lint_source(source)
     assert [error["line"] for error in errors] == [3, 4, 5]
+
+
+def test_trailing_comma_reports_a_missing_operand():
+    # `li $v0,` splits into two operands, one of them empty. The old message
+    # said "expected 2 operands, got 2", which reads like a contradiction.
+    for line in ("li $v0,", "li ,"):
+        errors = lint_source(f".text\nmain:\n{line}\n")
+        assert [(error["line"], error["message"]) for error in errors] == [
+            (3, "expected operand, found an empty value")
+        ]

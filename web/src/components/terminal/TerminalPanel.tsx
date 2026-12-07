@@ -14,6 +14,9 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
   const setPendingInput = useMothStore((s) => s.setPendingInput)
   const submitInput = useMothStore((s) => s.submitInput)
   const bridgeReady = useMothStore((s) => s.bridgeReady)
+  const lintErrors = useMothStore((s) => s.lintErrors)
+  const fileName = useMothStore((s) => s.fileName)
+  const requestReveal = useMothStore((s) => s.requestReveal)
   const inputLabel = inputService === 5 ? 'integer' : inputService === 8 ? 'text' : inputService === 12 ? 'character' : 'value'
   const [tab, setTab] = useState<Tab>('TERMINAL')
   const ref = useRef<HTMLDivElement | null>(null)
@@ -23,10 +26,12 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
   }, [lines, tab])
 
   const outputLines = lines.filter((l) => l.startsWith('>') || l.toLowerCase().includes('output'))
-  const problemLines = lines.filter((l) => l.toLowerCase().includes('error') || l.toLowerCase().includes('warning'))
+  // Engine diagnostics are structured; runtime errors only exist as terminal
+  // text (for example "Error: Division by zero"), so keep those as a fallback.
+  const runtimeProblems = lines.filter((l) => l.toLowerCase().includes('error') || l.toLowerCase().includes('warning'))
   const visible =
     tab === 'OUTPUT' ? (outputLines.length ? outputLines : ['No output yet.']) :
-    tab === 'PROBLEMS' ? (problemLines.length ? problemLines : ['No problems detected.']) :
+    tab === 'PROBLEMS' ? [] :
     lines
 
   return (
@@ -39,6 +44,9 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
             className={`py-2 border-b ${tab === t ? 'text-[var(--text)] border-[var(--accent)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)]'}`}
           >
             {t}
+            {t === 'PROBLEMS' && lintErrors.length > 0 && (
+              <span className="ml-1 text-[var(--red)]">({lintErrors.length})</span>
+            )}
           </button>
         ))}
         <span className="ml-auto text-[10px] text-[#7f8a86] mono">{bridgeReady ? 'moth desktop' : 'moth demo'}</span>
@@ -50,16 +58,40 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
         </button>
       </div>
       <div ref={ref} className="flex-1 min-h-0 overflow-auto p-3 mono text-[12px] leading-6">
-        {visible.map((line, i) => {
-          const isOut = line.startsWith('>')
-          const isErr = line.toLowerCase().includes('error')
-          const isPc = line.startsWith('[')
-          return (
-            <div key={i} className={isOut ? 'text-[var(--green)]' : isErr ? 'text-[var(--red)]' : isPc ? 'text-[#cfd6d1]' : 'text-[var(--muted)]'}>
-              {isOut ? line : isPc ? line : <><span className="text-[#55605c] mr-2">$</span>{line}</>}
-            </div>
+        {tab === 'PROBLEMS' ? (
+          lintErrors.length > 0 ? (
+            lintErrors.map((error, i) => (
+              <button
+                key={`${error.line}:${error.column}:${i}`}
+                type="button"
+                onClick={() => requestReveal(fileName, error.line)}
+                title="Jump to this line"
+                className="block w-full text-left text-[var(--red)] hover:text-[#ffc0b5] hover:underline"
+              >
+                Line {error.line}, Col {error.column}: {error.message}
+              </button>
+            ))
+          ) : runtimeProblems.length > 0 ? (
+            runtimeProblems.map((line, i) => (
+              <div key={i} className="text-[var(--red)]">
+                <span className="text-[#55605c] mr-2">$</span>{line}
+              </div>
+            ))
+          ) : (
+            <div className="text-[var(--muted)]">No problems detected.</div>
           )
-        })}
+        ) : (
+          visible.map((line, i) => {
+            const isOut = line.startsWith('>')
+            const isErr = line.toLowerCase().includes('error')
+            const isPc = line.startsWith('[')
+            return (
+              <div key={i} className={isOut ? 'text-[var(--green)]' : isErr ? 'text-[var(--red)]' : isPc ? 'text-[#cfd6d1]' : 'text-[var(--muted)]'}>
+                {isOut ? line : isPc ? line : <><span className="text-[#55605c] mr-2">$</span>{line}</>}
+              </div>
+            )
+          })
+        )}
       </div>
       {waitingForInput && (
         <form

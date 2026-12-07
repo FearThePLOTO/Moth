@@ -21,7 +21,7 @@ export function StatusBar() {
         {statusMessage && <span className="text-[#cfe8c9] truncate">{statusMessage}</span>}
       </div>
       <div className="flex items-center gap-4 shrink-0">
-        {lintingEnabled && bridgeReady && (
+        {bridgeReady && (lintErrors.length > 0 || lintingEnabled) && (
           <button
             type="button"
             title={problemTitle}
