@@ -876,6 +876,19 @@ async function ensureBridgeAssembled(): Promise<boolean> {
     useMothStore.setState((s) => ({
       status: 'error',
       machineCode: [],
+      // Clear the previous program's machine state: the panels must not keep
+      // showing its registers/memory as if the broken source had run.
+      registers: makeInitialRegisters(),
+      memory: [],
+      pc: 0x00400000,
+      currentLine: null,
+      currentInstruction: '—',
+      changedRegs: [],
+      stepIndex: 0,
+      cycles: 0,
+      waitingForInput: false,
+      inputService: null,
+      pendingInput: '',
       lintErrors: errors,
       statusMessage: `Assemble failed: ${errors.length} error${errors.length === 1 ? '' : 's'}`,
       // Open the panel on the Problems tab so a failed Run always shows the
