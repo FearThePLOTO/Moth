@@ -12,22 +12,44 @@ The assembler is complete for the lab instruction set. The interpreter and step 
 
 # How to install
 
-Requires Python 3.11 or newer.
+**Manual setup — there is no automatic installer.**  
+You need **Python 3.11+**, **Node.js**, and **pnpm**.
+
+### 1. Clone the repo
 
 ```sh
 git clone https://github.com/FearThePLOTO/Moth.git
 cd Moth
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[dev]"
 ```
 
-On Windows, activate with `.venv\Scripts\activate`.
-
-The desktop IDE is optional and needs pywebview:
+### 2. Python backend (Moth engine + desktop shell)
 
 ```sh
-python -m pip install -e ".[ui]"
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+python -m pip install -e ".[dev]"
+python -m pip install -e ".[ui]" # optional: desktop IDE (pywebview)
+```
+
+### 3. Web UI (React + Monaco)
+
+```sh
+cd web
+pnpm install
+pnpm run build
+cd ..
+```
+
+### 4. Run the desktop IDE
+
+```sh
+python -m moth.desktop
+```
+
+Or, after installing the `ui` extra:
+
+```sh
+moth-desktop
 ```
 
 # Usage
@@ -64,20 +86,51 @@ Inside the debugger:
 | `q` | Quit |
 | `h` | Help |
 
-Start the Moth IDE desktop app (React UI hosted in the system web view via
-pywebview, wired directly to the Python assembler/debugger — no server):
-
-```sh
-python -m pip install -e ".[ui]"
-pnpm --dir web install
-pnpm --dir web run build
-python -m moth.desktop
-```
-
-Or, after installing the `ui` extra, use the `moth-desktop` command.
 Program input for read syscalls (`$v0` = 5, 8, 12) is entered in the
 PROGRAM INPUT box in the Run & Debug panel and applied on the next
 Assemble / Run.
+
+Package it as a standalone executable (PyInstaller, onedir build):
+
+```sh
+python -m pip install pyinstaller
+pnpm --dir web build
+python -m PyInstaller moth.spec --noconfirm
+```
+
+The output folder is `dist/MothIDE/` — zip it to share and run `MothIDE.exe`.
+
+The assembler also works as a library:
+
+<details>
+<summary>Assembler API</summary>
+
+```python
+from moth.asm import assemble
+
+program = assemble("""
+        .text
+        li   $t0, 5
+        sw   $t0, 0($s0)
+""")
+
+for ins in program.instructions:
+    print(hex(ins.address), ins.text, f"{ins.word:#010x}")
+```
+
+`program.symbols` holds the label addresses. `program.errors` holds what went wrong.
+
+</details>
+
+# Development
+
+```sh
+python -m pytest
+ruff check .
+ruff format --check .
+```
+
+CI runs the tests on Ubuntu and Windows, builds and lints the web UI, and runs Ruff.
 
 Package it as a standalone executable (PyInstaller, onedir build):
 
