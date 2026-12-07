@@ -27,7 +27,7 @@ from moth.debugger import DEFAULT_MAX_STEPS, Debugger
 from moth.interpreter import Interpreter
 from moth.language import lint_source
 from moth.registers import REGISTER_NAME_TO_NUMBER
-from moth.state import STACK_START, TEXT_START, State
+from moth.state import DATA_START, STACK_START, TEXT_START, State
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if getattr(sys, "frozen", False):
@@ -230,6 +230,14 @@ class MothApi:
             row_addr = addr - (addr % 4)
             if row_addr not in by_row:
                 by_row[row_addr] = read_row(row_addr)
+
+        # Addresses actually written at runtime (e.g. buffers reserved with
+        # .space, which the assembler no longer materializes as zero bytes).
+        for addr in dbg.state.memory.data:
+            if DATA_START <= addr < STACK_START:
+                row_addr = addr - (addr % 4)
+                if row_addr not in by_row:
+                    by_row[row_addr] = read_row(row_addr)
 
         for instruction in dbg.program.instructions:
             row_addr = instruction.address - (instruction.address % 4)

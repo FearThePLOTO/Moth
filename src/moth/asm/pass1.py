@@ -186,9 +186,8 @@ def process_space(
         add_error(errors, line, f".space size must be 0 to {MAX_SPACE}")
         return data_address
 
-    for offset in range(size):
-        data[data_address + offset] = 0
-
+    # Reserve only: sparse memory reads unwritten addresses back as 0, so
+    # storing every zero byte would bloat program.data (and every snapshot).
     return data_address + size
 
 

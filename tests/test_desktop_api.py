@@ -118,6 +118,38 @@ def test_step_during_run_returns_running_snapshot():
     assert snap["status"] == "stopped"
 
 
+def test_space_reservation_does_not_bloat_snapshot():
+    api = MothApi()
+    result = json.loads(
+        api.assemble(".data\nbuf: .space 262144\n.text\nmain:\n    li $v0, 10\n    syscall\n")
+    )
+    assert result["errors"] == []
+
+    raw = api.getState()
+    assert len(raw) < 50_000
+    snap = json.loads(raw)
+    assert snap["registers"]["$v0"] == 0
+
+
+def test_written_space_buffer_rows_appear_in_snapshot():
+    api = MothApi()
+    result = json.loads(
+        api.assemble(
+            ".data\nbuf: .space 64\n.text\nmain:\n"
+            "    li $t0, 0xAABBCCDD\n    la $t1, buf\n    sw $t0, 4($t1)\n"
+            "    li $v0, 10\n    syscall\n"
+        )
+    )
+    assert result["errors"] == []
+
+    json.loads(api.run())
+    snap = _wait_for_run(api)
+
+    assert snap["status"] == "finished"
+    rows = {row["address"]: row["bytes"] for row in snap["memory"]}
+    assert rows[0x10010004] == [0xDD, 0xCC, 0xBB, 0xAA]
+
+
 def test_reset_restores_initial_state():
     api = _assembled_api()
     json.loads(api.step())
