@@ -1,0 +1,1991 @@
+{
+  "version": 1,
+  "source": "moth.isa + moth.asm.PseudoOps.txt (MARS 4.5) + moth.registers + moth.syscalls",
+  "instructions": [
+    {
+      "mnemonic": "add",
+      "format": "R",
+      "opcode": 0,
+      "funct": 32,
+      "syntax": "$rd, $rs, $rt",
+      "snippet": "${1:\\$rd}, ${2:\\$rs}, ${3:\\$rt}",
+      "description": "Add signed; traps on overflow.",
+      "pseudoForms": [
+        {
+          "syntax": "add $t1, $t2, -100",
+          "description": "ADDition : set $t1 to ($t2 plus 16-bit immediate)"
+        },
+        {
+          "syntax": "add $t1, $t2, 100000",
+          "description": "ADDition : set $t1 to ($t2 plus 32-bit immediate)"
+        }
+      ]
+    },
+    {
+      "mnemonic": "addi",
+      "format": "I",
+      "opcode": 8,
+      "funct": null,
+      "syntax": "$rt, $rs, imm",
+      "snippet": "${1:\\$rt}, ${2:\\$rs}, ${3:0}",
+      "description": "Add a sign-extended 16-bit immediate; traps on overflow.",
+      "pseudoForms": [
+        {
+          "syntax": "addi $t1, $t2, 100000",
+          "description": "ADDition Immediate : set $t1 to ($t2 plus 32-bit immediate)"
+        }
+      ]
+    },
+    {
+      "mnemonic": "addiu",
+      "format": "I",
+      "opcode": 9,
+      "funct": null,
+      "syntax": "$rt, $rs, imm",
+      "snippet": "${1:\\$rt}, ${2:\\$rs}, ${3:0}",
+      "description": "Add a sign-extended 16-bit immediate; no overflow trap.",
+      "pseudoForms": [
+        {
+          "syntax": "addiu $t1, $t2, 100000",
+          "description": "ADDition Immediate Unsigned: set $t1 to ($t2 plus 32-bit immediate), no overflow"
+        }
+      ]
+    },
+    {
+      "mnemonic": "addu",
+      "format": "R",
+      "opcode": 0,
+      "funct": 33,
+      "syntax": "$rd, $rs, $rt",
+      "snippet": "${1:\\$rd}, ${2:\\$rs}, ${3:\\$rt}",
+      "description": "Add unsigned: no overflow trap.",
+      "pseudoForms": [
+        {
+          "syntax": "addu $t1, $t2, 100000",
+          "description": "ADDition Unsigned : set $t1 to ($t2 plus 32-bit immediate), no overflow"
+        }
+      ]
+    },
+    {
+      "mnemonic": "and",
+      "format": "R",
+      "opcode": 0,
+      "funct": 36,
+      "syntax": "$rd, $rs, $rt",
+      "snippet": "${1:\\$rd}, ${2:\\$rs}, ${3:\\$rt}",
+      "description": "Bitwise AND: $rd = $rs & $rt.",
+      "pseudoForms": [
+        {
+          "syntax": "and $t1, $t2, 100",
+          "description": "AND : set $t1 to ($t2 bitwise-AND 16-bit unsigned immediate)"
+        },
+        {
+          "syntax": "and $t1, 100",
+          "description": "AND : set $t1 to ($t1 bitwise-AND 16-bit unsigned immediate)"
+        }
+      ]
+    },
+    {
+      "mnemonic": "andi",
+      "format": "I",
+      "opcode": 12,
+      "funct": null,
+      "syntax": "$rt, $rs, imm",
+      "snippet": "${1:\\$rt}, ${2:\\$rs}, ${3:0}",
+      "description": "Bitwise AND with a zero-extended 16-bit immediate.",
+      "pseudoForms": [
+        {
+          "syntax": "andi $t1, $t2, 100000",
+          "description": "AND Immediate : set $t1 to ($t2 bitwise-AND 32-bit immediate)"
+        },
+        {
+          "syntax": "andi $t1, 100",
+          "description": "AND Immediate : set $t1 to ($t1 bitwise-AND 16-bit unsigned immediate)"
+        },
+        {
+          "syntax": "andi $t1, 100000",
+          "description": "AND Immediate : set $t1 to ($t1 bitwise-AND 32-bit immediate)"
+        }
+      ]
+    },
+    {
+      "mnemonic": "beq",
+      "format": "I",
+      "opcode": 4,
+      "funct": null,
+      "syntax": "$rs, $rt, label",
+      "snippet": "${1:\\$rs}, ${2:\\$rt}, ${3:label}",
+      "description": "Branch to the label when $rs == $rt.",
+      "pseudoForms": [
+        {
+          "syntax": "beq $t1, -100, label",
+          "description": "Branch if EQual : Branch to statement at label if $t1 is equal to 16-bit immediate"
+        },
+        {
+          "syntax": "beq $t1, 100000, label",
+          "description": "Branch if EQual : Branch to statement at label if $t1 is equal to 32-bit immediate"
+        }
+      ]
+    },
+    {
+      "mnemonic": "bltz",
+      "format": "I",
+      "opcode": 1,
+      "funct": null,
+      "syntax": "$rs, label",
+      "snippet": "${1:\\$rs}, ${2:label}",
+      "description": "Branch to the label when $rs < 0.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "bne",
+      "format": "I",
+      "opcode": 5,
+      "funct": null,
+      "syntax": "$rs, $rt, label",
+      "snippet": "${1:\\$rs}, ${2:\\$rt}, ${3:label}",
+      "description": "Branch to the label when $rs != $rt.",
+      "pseudoForms": [
+        {
+          "syntax": "bne $t1, -100, label",
+          "description": "Branch if Not Equal : Branch to statement at label if $t1 is not equal to 16-bit immediate"
+        },
+        {
+          "syntax": "bne $t1, 100000, label",
+          "description": "Branch if Not Equal : Branch to statement at label if $t1 is not equal to 32-bit immediate"
+        }
+      ]
+    },
+    {
+      "mnemonic": "break",
+      "format": "R",
+      "opcode": 0,
+      "funct": 13,
+      "syntax": "",
+      "snippet": "",
+      "description": "Breakpoint trap: the debugger stops with a Break instruction error.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "div",
+      "format": "R",
+      "opcode": 0,
+      "funct": 26,
+      "syntax": "$rs, $rt",
+      "snippet": "${1:\\$rs}, ${2:\\$rt}",
+      "description": "Divide signed: LO = $rs / $rt, HI = $rs % $rt.",
+      "pseudoForms": [
+        {
+          "syntax": "div $t1, $t2, $t3",
+          "description": "DIVision : Set $t1 to ($t2 divided by $t3, integer division)"
+        },
+        {
+          "syntax": "div $t1, $t2, -100",
+          "description": "DIVision : Set $t1 to ($t2 divided by 16-bit immediate, integer division)"
+        },
+        {
+          "syntax": "div $t1, $t2, 100000",
+          "description": "DIVision : Set $t1 to ($t2 divided by 32-bit immediate, integer division)"
+        }
+      ]
+    },
+    {
+      "mnemonic": "j",
+      "format": "J",
+      "opcode": 2,
+      "funct": null,
+      "syntax": "label",
+      "snippet": "${1:label}",
+      "description": "Jump to the label (the target must be in the same 256 MB region).",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "jal",
+      "format": "J",
+      "opcode": 3,
+      "funct": null,
+      "syntax": "label",
+      "snippet": "${1:label}",
+      "description": "Jump to the label and store the return address in $ra.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "jr",
+      "format": "R",
+      "opcode": 0,
+      "funct": 8,
+      "syntax": "$rs",
+      "snippet": "${1:\\$rs}",
+      "description": "Jump register: continue at the address in $rs.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "lb",
+      "format": "I",
+      "opcode": 32,
+      "funct": null,
+      "syntax": "$rt, offset($rs)",
+      "snippet": "${1:\\$rt}, ${2:0}(${3:\\$rs})",
+      "description": "Load a sign-extended byte from offset($rs) into $rt.",
+      "pseudoForms": [
+        {
+          "syntax": "lb $t1, ($t2)",
+          "description": "Load Byte : Set $t1 to sign-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lb $t1, -100",
+          "description": "Load Byte : Set $t1 to sign-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lb $t1, 100",
+          "description": "Load Byte : Set $t1 to sign-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lb $t1, 100000",
+          "description": "Load Byte : Set $t1 to sign-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lb $t1, 100($t2)",
+          "description": "Load Byte : Set $t1 to sign-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lb $t1, 100000($t2)",
+          "description": "Load Byte : Set $t1 to sign-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lb $t1, label",
+          "description": "Load Byte : Set $t1 to sign-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lb $t1, label($t2)",
+          "description": "Load Byte : Set $t1 to sign-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lb $t1, label+100000",
+          "description": "Load Byte : Set $t1 to sign-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lb $t1, label+100000($t2)",
+          "description": "Load Byte : Set $t1 to sign-extended 8-bit value from effective memory byte address"
+        }
+      ]
+    },
+    {
+      "mnemonic": "lbu",
+      "format": "I",
+      "opcode": 36,
+      "funct": null,
+      "syntax": "$rt, offset($rs)",
+      "snippet": "${1:\\$rt}, ${2:0}(${3:\\$rs})",
+      "description": "Load a zero-extended byte from offset($rs) into $rt.",
+      "pseudoForms": [
+        {
+          "syntax": "lbu $t1, ($t2)",
+          "description": "Load Byte Unsigned : Set $t1 to zero-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lbu $t1, -100",
+          "description": "Load Byte Unsigned : Set $t1 to zero-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lbu $t1, 100",
+          "description": "Load Byte Unsigned : Set $t1 to zero-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lbu $t1, 100000",
+          "description": "Load Byte Unsigned : Set $t1 to zero-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lbu $t1, 100($t2)",
+          "description": "Load Byte Unsigned : Set $t1 to zero-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lbu $t1, 100000($t2)",
+          "description": "Load Byte Unsigned : Set $t1 to zero-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lbu $t1, label",
+          "description": "Load Byte Unsigned : Set $t1 to zero-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lbu $t1, label($t2)",
+          "description": "Load Byte Unsigned : Set $t1 to zero-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lbu $t1, label+100000",
+          "description": "Load Byte Unsigned : Set $t1 to zero-extended 8-bit value from effective memory byte address"
+        },
+        {
+          "syntax": "lbu $t1, label+100000($t2)",
+          "description": "Load Byte Unsigned : Set $t1 to zero-extended 8-bit value from effective memory byte address"
+        }
+      ]
+    },
+    {
+      "mnemonic": "lh",
+      "format": "I",
+      "opcode": 33,
+      "funct": null,
+      "syntax": "$rt, offset($rs)",
+      "snippet": "${1:\\$rt}, ${2:0}(${3:\\$rs})",
+      "description": "Load a sign-extended halfword from offset($rs) into $rt.",
+      "pseudoForms": [
+        {
+          "syntax": "lh $t1, ($t2)",
+          "description": "Load Halfword : Set $t1 to sign-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lh $t1, -100",
+          "description": "Load Halfword : Set $t1 to sign-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lh $t1, 100",
+          "description": "Load Halfword : Set $t1 to sign-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lh $t1, 100000",
+          "description": "Load Halfword : Set $t1 to sign-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lh $t1, 100($t2)",
+          "description": "Load Halfword : Set $t1 to sign-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lh $t1, 100000($t2)",
+          "description": "Load Halfword : Set $t1 to sign-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lh $t1, label",
+          "description": "Load Halfword : Set $t1 to sign-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lh $t1, label($t2)",
+          "description": "Load Halfword : Set $t1 to sign-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lh $t1, label+100000",
+          "description": "Load Halfword : Set $t1 to sign-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lh $t1, label+100000($t2)",
+          "description": "Load Halfword : Set $t1 to sign-extended 16-bit value from effective memory halfword address"
+        }
+      ]
+    },
+    {
+      "mnemonic": "lhu",
+      "format": "I",
+      "opcode": 37,
+      "funct": null,
+      "syntax": "$rt, offset($rs)",
+      "snippet": "${1:\\$rt}, ${2:0}(${3:\\$rs})",
+      "description": "Load a zero-extended halfword from offset($rs) into $rt.",
+      "pseudoForms": [
+        {
+          "syntax": "lhu $t1, ($t2)",
+          "description": "Load Halfword Unsigned : Set $t1 to zero-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lhu $t1, -100",
+          "description": "Load Halfword Unsigned : Set $t1 to zero-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lhu $t1, 100",
+          "description": "Load Halfword Unsigned : Set $t1 to zero-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lhu $t1, 100000",
+          "description": "Load Halfword Unsigned : Set $t1 to zero-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lhu $t1, 100($t2)",
+          "description": "Load Halfword Unsigned : Set $t1 to zero-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lhu $t1, 100000($t2)",
+          "description": "Load Halfword Unsigned : Set $t1 to zero-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lhu $t1, label",
+          "description": "Load Halfword Unsigned : Set $t1 to zero-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lhu $t1, label($t2)",
+          "description": "Load Halfword Unsigned : Set $t1 to zero-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lhu $t1, label+100000",
+          "description": "Load Halfword Unsigned : Set $t1 to zero-extended 16-bit value from effective memory halfword address"
+        },
+        {
+          "syntax": "lhu $t1, label+100000($t2)",
+          "description": "Load Halfword Unsigned : Set $t1 to zero-extended 16-bit value from effective memory halfword address"
+        }
+      ]
+    },
+    {
+      "mnemonic": "lui",
+      "format": "I",
+      "opcode": 15,
+      "funct": null,
+      "syntax": "$rt, imm",
+      "snippet": "${1:\\$rt}, ${2:0}",
+      "description": "Load upper immediate: $rt = imm << 16.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "lw",
+      "format": "I",
+      "opcode": 35,
+      "funct": null,
+      "syntax": "$rt, offset($rs)",
+      "snippet": "${1:\\$rt}, ${2:0}(${3:\\$rs})",
+      "description": "Load a word from offset($rs) into $rt.",
+      "pseudoForms": [
+        {
+          "syntax": "lw $t1, ($t2)",
+          "description": "Load Word : Set $t1 to contents of effective memory word address"
+        },
+        {
+          "syntax": "lw $t1, -100",
+          "description": "Load Word : Set $t1 to contents of effective memory word address"
+        },
+        {
+          "syntax": "lw $t1, 100",
+          "description": "Load Word : Set $t1 to contents of effective memory word address"
+        },
+        {
+          "syntax": "lw $t1, 100000",
+          "description": "Load Word : Set $t1 to contents of effective memory word address"
+        },
+        {
+          "syntax": "lw $t1, 100($t2)",
+          "description": "Load Word : Set $t1 to contents of effective memory word address"
+        },
+        {
+          "syntax": "lw $t1, 100000($t2)",
+          "description": "Load Word : Set $t1 to contents of effective memory word address"
+        },
+        {
+          "syntax": "lw $t1, label",
+          "description": "Load Word : Set $t1 to contents of memory word at label's address"
+        },
+        {
+          "syntax": "lw $t1, label($t2)",
+          "description": "Load Word : Set $t1 to contents of effective memory word address"
+        },
+        {
+          "syntax": "lw $t1, label+100000",
+          "description": "Load Word : Set $t1 to contents of effective memory word address"
+        },
+        {
+          "syntax": "lw $t1, label+100000($t2)",
+          "description": "Load Word : Set $t1 to contents of effective memory word address"
+        }
+      ]
+    },
+    {
+      "mnemonic": "mfhi",
+      "format": "R",
+      "opcode": 0,
+      "funct": 16,
+      "syntax": "$rd",
+      "snippet": "${1:\\$rd}",
+      "description": "Move from HI: $rd = HI.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "mflo",
+      "format": "R",
+      "opcode": 0,
+      "funct": 18,
+      "syntax": "$rd",
+      "snippet": "${1:\\$rd}",
+      "description": "Move from LO: $rd = LO.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "mul",
+      "format": "R",
+      "opcode": 28,
+      "funct": 2,
+      "syntax": "$rd, $rs, $rt",
+      "snippet": "${1:\\$rd}, ${2:\\$rs}, ${3:\\$rt}",
+      "description": "Multiply: $rd = low 32 bits of $rs x $rt.",
+      "pseudoForms": [
+        {
+          "syntax": "mul $t1, $t2, -100",
+          "description": "MULtiplication : Set HI to high-order 32 bits, LO and $t1 to low-order 32 bits of the product of $t2 and 16-bit signed immediate (use mfhi to access HI, mflo to access LO)"
+        },
+        {
+          "syntax": "mul $t1, $t2, 100000",
+          "description": "MULtiplication : Set HI to high-order 32 bits, LO and $t1 to low-order 32 bits of the product of $t2 and 32-bit immediate (use mfhi to access HI, mflo to access LO)"
+        }
+      ]
+    },
+    {
+      "mnemonic": "mult",
+      "format": "R",
+      "opcode": 0,
+      "funct": 24,
+      "syntax": "$rs, $rt",
+      "snippet": "${1:\\$rs}, ${2:\\$rt}",
+      "description": "Multiply signed: HI:LO = $rs x $rt.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "nor",
+      "format": "R",
+      "opcode": 0,
+      "funct": 39,
+      "syntax": "$rd, $rs, $rt",
+      "snippet": "${1:\\$rd}, ${2:\\$rs}, ${3:\\$rt}",
+      "description": "Bitwise NOR: $rd = ~($rs | $rt).",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "or",
+      "format": "R",
+      "opcode": 0,
+      "funct": 37,
+      "syntax": "$rd, $rs, $rt",
+      "snippet": "${1:\\$rd}, ${2:\\$rs}, ${3:\\$rt}",
+      "description": "Bitwise OR: $rd = $rs | $rt.",
+      "pseudoForms": [
+        {
+          "syntax": "or $t1, $t2, 100",
+          "description": "OR : set $t1 to ($t2 bitwise-OR 16-bit unsigned immediate)"
+        },
+        {
+          "syntax": "or $t1, 100",
+          "description": "OR : set $t1 to ($t1 bitwise-OR 16-bit unsigned immediate)"
+        }
+      ]
+    },
+    {
+      "mnemonic": "ori",
+      "format": "I",
+      "opcode": 13,
+      "funct": null,
+      "syntax": "$rt, $rs, imm",
+      "snippet": "${1:\\$rt}, ${2:\\$rs}, ${3:0}",
+      "description": "Bitwise OR with a zero-extended 16-bit immediate.",
+      "pseudoForms": [
+        {
+          "syntax": "ori $t1, $t2, 100000",
+          "description": "OR Immediate : set $t1 to ($t2 bitwise-OR 32-bit immediate)"
+        },
+        {
+          "syntax": "ori $t1, 100",
+          "description": "OR Immediate : set $t1 to ($t1 bitwise-OR 16-bit unsigned immediate)"
+        },
+        {
+          "syntax": "ori $t1, 100000",
+          "description": "OR Immediate : set $t1 to ($t1 bitwise-OR 32-bit immediate)"
+        }
+      ]
+    },
+    {
+      "mnemonic": "sb",
+      "format": "I",
+      "opcode": 40,
+      "funct": null,
+      "syntax": "$rt, offset($rs)",
+      "snippet": "${1:\\$rt}, ${2:0}(${3:\\$rs})",
+      "description": "Store the low byte of $rt at offset($rs).",
+      "pseudoForms": [
+        {
+          "syntax": "sb $t1, ($t2)",
+          "description": "Store Byte : Store the low-order 8 bits of $t1 into the effective memory byte address"
+        },
+        {
+          "syntax": "sb $t1, -100",
+          "description": "Store Byte : Store the low-order 8 bits of $t1 into the effective memory byte address"
+        },
+        {
+          "syntax": "sb $t1, 100",
+          "description": "Store Byte : Store the low-order 8 bits of $t1 into the effective memory byte address"
+        },
+        {
+          "syntax": "sb $t1, 100000",
+          "description": "Store Byte : Store the low-order 8 bits of $t1 into the effective memory byte address"
+        },
+        {
+          "syntax": "sb $t1, 100($t2)",
+          "description": "Store Byte : Store the low-order 8 bits of $t1 into the effective memory byte address"
+        },
+        {
+          "syntax": "sb $t1, 100000($t2)",
+          "description": "Store Byte : Store the low-order 8 bits of $t1 into the effective memory byte address"
+        },
+        {
+          "syntax": "sb $t1, label",
+          "description": "Store Byte : Store the low-order 8 bits of $t1 into the effective memory byte address"
+        },
+        {
+          "syntax": "sb $t1, label($t2)",
+          "description": "Store Byte : Store the low-order 8 bits of $t1 into the effective memory byte address"
+        },
+        {
+          "syntax": "sb $t1, label+100000",
+          "description": "Store Byte : Store the low-order 8 bits of $t1 into the effective memory byte address"
+        },
+        {
+          "syntax": "sb $t1, label+100000($t2)",
+          "description": "Store Byte : Store the low-order 8 bits of $t1 into the effective memory byte address"
+        }
+      ]
+    },
+    {
+      "mnemonic": "sh",
+      "format": "I",
+      "opcode": 41,
+      "funct": null,
+      "syntax": "$rt, offset($rs)",
+      "snippet": "${1:\\$rt}, ${2:0}(${3:\\$rs})",
+      "description": "Store the low halfword of $rt at offset($rs).",
+      "pseudoForms": [
+        {
+          "syntax": "sh $t1, ($t2)",
+          "description": "Store Halfword : Store the low-order 16 bits of $t1 into the effective memory halfword address"
+        },
+        {
+          "syntax": "sh $t1, -100",
+          "description": "Store Halfword : Store the low-order 16 bits of $t1 into the effective memory halfword address"
+        },
+        {
+          "syntax": "sh $t1, 100",
+          "description": "Store Halfword : Store the low-order 16 bits of $t1 into the effective memory halfword address"
+        },
+        {
+          "syntax": "sh $t1, 100000",
+          "description": "Store Halfword : Store the low-order 16 bits of $t1 into the effective memory halfword address"
+        },
+        {
+          "syntax": "sh $t1, 100($t2)",
+          "description": "Store Halfword : Store the low-order 16 bits of $t1 into the effective memory halfword address"
+        },
+        {
+          "syntax": "sh $t1, 100000($t2)",
+          "description": "Store Halfword : Store the low-order 16 bits of $t1 into the effective memory halfword address"
+        },
+        {
+          "syntax": "sh $t1, label",
+          "description": "Store Halfword : Store the low-order 16 bits of $t1 into the effective memory halfword address"
+        },
+        {
+          "syntax": "sh $t1, label($t2)",
+          "description": "Store Halfword : Store the low-order 16 bits of $t1 into the effective memory halfword address"
+        },
+        {
+          "syntax": "sh $t1, label+100000",
+          "description": "Store Halfword : Store the low-order 16 bits of $t1 into the effective memory halfword address"
+        },
+        {
+          "syntax": "sh $t1, label+100000($t2)",
+          "description": "Store Halfword : Store the low-order 16 bits of $t1 into the effective memory halfword address"
+        }
+      ]
+    },
+    {
+      "mnemonic": "sll",
+      "format": "R",
+      "opcode": 0,
+      "funct": 0,
+      "syntax": "$rd, $rt, shamt",
+      "snippet": "${1:\\$rd}, ${2:\\$rt}, ${3:0}",
+      "description": "Shift left logical: $rd = $rt << shamt.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "sllv",
+      "format": "R",
+      "opcode": 0,
+      "funct": 4,
+      "syntax": "$rd, $rt, $rs",
+      "snippet": "${1:\\$rd}, ${2:\\$rt}, ${3:\\$rs}",
+      "description": "Shift left logical by a variable amount: $rd = $rt << $rs.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "slt",
+      "format": "R",
+      "opcode": 0,
+      "funct": 42,
+      "syntax": "$rd, $rs, $rt",
+      "snippet": "${1:\\$rd}, ${2:\\$rs}, ${3:\\$rt}",
+      "description": "Set less than (signed): $rd = ($rs < $rt) ? 1 : 0.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "slti",
+      "format": "I",
+      "opcode": 10,
+      "funct": null,
+      "syntax": "$rt, $rs, imm",
+      "snippet": "${1:\\$rt}, ${2:\\$rs}, ${3:0}",
+      "description": "Set $rt when $rs is less than the sign-extended immediate (signed).",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "sltiu",
+      "format": "I",
+      "opcode": 11,
+      "funct": null,
+      "syntax": "$rt, $rs, imm",
+      "snippet": "${1:\\$rt}, ${2:\\$rs}, ${3:0}",
+      "description": "Set $rt when $rs is less than the sign-extended immediate (unsigned).",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "sltu",
+      "format": "R",
+      "opcode": 0,
+      "funct": 43,
+      "syntax": "$rd, $rs, $rt",
+      "snippet": "${1:\\$rd}, ${2:\\$rs}, ${3:\\$rt}",
+      "description": "Set less than (unsigned): $rd = ($rs < $rt) ? 1 : 0.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "sra",
+      "format": "R",
+      "opcode": 0,
+      "funct": 3,
+      "syntax": "$rd, $rt, shamt",
+      "snippet": "${1:\\$rd}, ${2:\\$rt}, ${3:0}",
+      "description": "Shift right arithmetic: $rd = $rt >> shamt, filling with the sign bit.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "srl",
+      "format": "R",
+      "opcode": 0,
+      "funct": 2,
+      "syntax": "$rd, $rt, shamt",
+      "snippet": "${1:\\$rd}, ${2:\\$rt}, ${3:0}",
+      "description": "Shift right logical: $rd = $rt >> shamt, filling with zero.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "sub",
+      "format": "R",
+      "opcode": 0,
+      "funct": 34,
+      "syntax": "$rd, $rs, $rt",
+      "snippet": "${1:\\$rd}, ${2:\\$rs}, ${3:\\$rt}",
+      "description": "Subtract signed; traps on overflow.",
+      "pseudoForms": [
+        {
+          "syntax": "sub $t1, $t2, -100",
+          "description": "SUBtraction : set $t1 to ($t2 minus 16-bit immediate)"
+        },
+        {
+          "syntax": "sub $t1, $t2, 100000",
+          "description": "SUBtraction : set $t1 to ($t2 minus 32-bit immediate)"
+        }
+      ]
+    },
+    {
+      "mnemonic": "subu",
+      "format": "R",
+      "opcode": 0,
+      "funct": 35,
+      "syntax": "$rd, $rs, $rt",
+      "snippet": "${1:\\$rd}, ${2:\\$rs}, ${3:\\$rt}",
+      "description": "Subtract unsigned: no overflow trap.",
+      "pseudoForms": [
+        {
+          "syntax": "subu $t1, $t2, 100000",
+          "description": "SUBtraction Unsigned : set $t1 to ($t2 minus 32-bit immediate), no overflow"
+        }
+      ]
+    },
+    {
+      "mnemonic": "sw",
+      "format": "I",
+      "opcode": 43,
+      "funct": null,
+      "syntax": "$rt, offset($rs)",
+      "snippet": "${1:\\$rt}, ${2:0}(${3:\\$rs})",
+      "description": "Store the word $rt at offset($rs).",
+      "pseudoForms": [
+        {
+          "syntax": "sw $t1, ($t2)",
+          "description": "Store Word : Store $t1 contents into effective memory word address"
+        },
+        {
+          "syntax": "sw $t1, -100",
+          "description": "Store Word : Store $t1 contents into effective memory word address"
+        },
+        {
+          "syntax": "sw $t1, 100",
+          "description": "Store Word : Store $t1 contents into effective memory word address"
+        },
+        {
+          "syntax": "sw $t1, 100000",
+          "description": "Store Word : Store $t1 contents into effective memory word address"
+        },
+        {
+          "syntax": "sw $t1, 100($t2)",
+          "description": "Store Word : Store $t1 contents into effective memory word address"
+        },
+        {
+          "syntax": "sw $t1, 100000($t2)",
+          "description": "Store Word : Store $t1 contents into effective memory word address"
+        },
+        {
+          "syntax": "sw $t1, label",
+          "description": "Store Word : Store $t1 contents into memory word at label's address"
+        },
+        {
+          "syntax": "sw $t1, label($t2)",
+          "description": "Store Word : Store $t1 contents into effective memory word address"
+        },
+        {
+          "syntax": "sw $t1, label+100000",
+          "description": "Store Word : Store $t1 contents into effective memory word address"
+        },
+        {
+          "syntax": "sw $t1, label+100000($t2)",
+          "description": "Store Word : Store $t1 contents into effective memory word address"
+        }
+      ]
+    },
+    {
+      "mnemonic": "syscall",
+      "format": "R",
+      "opcode": 0,
+      "funct": 12,
+      "syntax": "",
+      "snippet": "",
+      "description": "System call: run the service number in $v0.",
+      "pseudoForms": []
+    },
+    {
+      "mnemonic": "xor",
+      "format": "R",
+      "opcode": 0,
+      "funct": 38,
+      "syntax": "$rd, $rs, $rt",
+      "snippet": "${1:\\$rd}, ${2:\\$rs}, ${3:\\$rt}",
+      "description": "Bitwise XOR: $rd = $rs ^ $rt.",
+      "pseudoForms": [
+        {
+          "syntax": "xor $t1, $t2, 100",
+          "description": "XOR : set $t1 to ($t2 bitwise-exclusive-OR 16-bit unsigned immediate)"
+        },
+        {
+          "syntax": "xor $t1, 100",
+          "description": "XOR : set $t1 to ($t1 bitwise-exclusive-OR 16-bit unsigned immediate)"
+        }
+      ]
+    },
+    {
+      "mnemonic": "xori",
+      "format": "I",
+      "opcode": 14,
+      "funct": null,
+      "syntax": "$rt, $rs, imm",
+      "snippet": "${1:\\$rt}, ${2:\\$rs}, ${3:0}",
+      "description": "Bitwise XOR with a zero-extended 16-bit immediate.",
+      "pseudoForms": [
+        {
+          "syntax": "xori $t1, $t2, 100000",
+          "description": "XOR Immediate : set $t1 to ($t2 bitwise-exclusive-OR 32-bit immediate)"
+        },
+        {
+          "syntax": "xori $t1, 100",
+          "description": "XOR Immediate : set $t1 to ($t1 bitwise-exclusive-OR 16-bit unsigned immediate)"
+        },
+        {
+          "syntax": "xori $t1, 100000",
+          "description": "XOR Immediate : set $t1 to ($t1 bitwise-exclusive-OR 32-bit immediate)"
+        }
+      ]
+    }
+  ],
+  "pseudoInstructions": [
+    {
+      "mnemonic": "abs",
+      "forms": [
+        {
+          "syntax": "abs $t1, $t2",
+          "description": "ABSolute value : Set $t1 to absolute value of $t2 (algorithm from Hacker's Delight)"
+        }
+      ],
+      "snippet": "abs ${1:\\$t1}, ${2:\\$t2}",
+      "description": "ABSolute value : Set $t1 to absolute value of $t2 (algorithm from Hacker's Delight)"
+    },
+    {
+      "mnemonic": "beqz",
+      "forms": [
+        {
+          "syntax": "beqz $t1, label",
+          "description": "Branch if EQual Zero : Branch to statement at label if $t1 is equal to zero"
+        }
+      ],
+      "snippet": "beqz ${1:\\$t1}, ${2:label}",
+      "description": "Branch if EQual Zero : Branch to statement at label if $t1 is equal to zero"
+    },
+    {
+      "mnemonic": "bge",
+      "forms": [
+        {
+          "syntax": "bge $t1, $t2, label",
+          "description": "Branch if Greater or Equal : Branch to statement at label if $t1 is greater or equal to $t2"
+        },
+        {
+          "syntax": "bge $t1, -100, label",
+          "description": "Branch if Greater or Equal : Branch to statement at label if $t1 is greater or equal to 16-bit immediate"
+        },
+        {
+          "syntax": "bge $t1, 100000, label",
+          "description": "Branch if Greater or Equal : Branch to statement at label if $t1 is greater or equal to 32-bit immediate"
+        }
+      ],
+      "snippet": "bge ${1:\\$t1}, ${2:\\$t2}, ${3:label}",
+      "description": "Branch if Greater or Equal : Branch to statement at label if $t1 is greater or equal to $t2"
+    },
+    {
+      "mnemonic": "bgeu",
+      "forms": [
+        {
+          "syntax": "bgeu $t1, $t2, label",
+          "description": "Branch if Greater or Equal Unsigned : Branch to statement at label if $t1 is greater or equal to $t2 (unsigned compare)"
+        },
+        {
+          "syntax": "bgeu $t1, -100, label",
+          "description": "Branch if Greater or Equal Unsigned : Branch to statement at label if $t1 is greater or equal to 16-bit immediate (unsigned compare)"
+        },
+        {
+          "syntax": "bgeu $t1, 100000, label",
+          "description": "Branch if Greater or Equal Unsigned : Branch to statement at label if $t1 is greater or equal to 32-bit immediate (unsigned compare)"
+        }
+      ],
+      "snippet": "bgeu ${1:\\$t1}, ${2:\\$t2}, ${3:label}",
+      "description": "Branch if Greater or Equal Unsigned : Branch to statement at label if $t1 is greater or equal to $t2 (unsigned compare)"
+    },
+    {
+      "mnemonic": "bgt",
+      "forms": [
+        {
+          "syntax": "bgt $t1, $t2, label",
+          "description": "Branch if Greater Than : Branch to statement at label if $t1 is greater than $t2"
+        },
+        {
+          "syntax": "bgt $t1, -100, label",
+          "description": "Branch if Greater Than : Branch to statement at label if $t1 is greater than 16-bit immediate"
+        },
+        {
+          "syntax": "bgt $t1, 100000, label",
+          "description": "Branch if Greater Than : Branch to statement at label if $t1 is greater than 32-bit immediate"
+        }
+      ],
+      "snippet": "bgt ${1:\\$t1}, ${2:\\$t2}, ${3:label}",
+      "description": "Branch if Greater Than : Branch to statement at label if $t1 is greater than $t2"
+    },
+    {
+      "mnemonic": "bgtu",
+      "forms": [
+        {
+          "syntax": "bgtu $t1, $t2, label",
+          "description": "Branch if Greater Than Unsigned: Branch to statement at label if $t1 is greater than $t2 (unsigned compare)"
+        },
+        {
+          "syntax": "bgtu $t1, -100, label",
+          "description": "Branch if Greater Than Unsigned: Branch to statement at label if $t1 is greater than 16-bit immediate (unsigned compare)"
+        },
+        {
+          "syntax": "bgtu $t1, 100000, label",
+          "description": "Branch if Greater Than Unsigned: Branch to statement at label if $t1 is greater than 16-bit immediate (unsigned compare)"
+        }
+      ],
+      "snippet": "bgtu ${1:\\$t1}, ${2:\\$t2}, ${3:label}",
+      "description": "Branch if Greater Than Unsigned: Branch to statement at label if $t1 is greater than $t2 (unsigned compare)"
+    },
+    {
+      "mnemonic": "ble",
+      "forms": [
+        {
+          "syntax": "ble $t1, $t2, label",
+          "description": "Branch if Less or Equal : Branch to statement at label if $t1 is less than or equal to $t2"
+        },
+        {
+          "syntax": "ble $t1, -100, label",
+          "description": "Branch if Less or Equal : Branch to statement at label if $t1 is less than or equal to 16-bit immediate"
+        },
+        {
+          "syntax": "ble $t1, 100000, label",
+          "description": "Branch if Less or Equal : Branch to statement at label if $t1 is less than or equal to 32-bit immediate"
+        }
+      ],
+      "snippet": "ble ${1:\\$t1}, ${2:\\$t2}, ${3:label}",
+      "description": "Branch if Less or Equal : Branch to statement at label if $t1 is less than or equal to $t2"
+    },
+    {
+      "mnemonic": "bleu",
+      "forms": [
+        {
+          "syntax": "bleu $t1, $t2, label",
+          "description": "Branch if Less or Equal Unsigned : Branch to statement at label if $t1 is less than or equal to $t2 (unsigned compare)"
+        },
+        {
+          "syntax": "bleu $t1, -100, label",
+          "description": "Branch if Less or Equal Unsigned : Branch to statement at label if $t1 is less than or equal to 16-bit immediate (unsigned compare)"
+        },
+        {
+          "syntax": "bleu $t1, 100000, label",
+          "description": "Branch if Less or Equal Unsigned : Branch to statement at label if $t1 is less than or equal to 32-bit immediate (unsigned compare)"
+        }
+      ],
+      "snippet": "bleu ${1:\\$t1}, ${2:\\$t2}, ${3:label}",
+      "description": "Branch if Less or Equal Unsigned : Branch to statement at label if $t1 is less than or equal to $t2 (unsigned compare)"
+    },
+    {
+      "mnemonic": "blt",
+      "forms": [
+        {
+          "syntax": "blt $t1, $t2, label",
+          "description": "Branch if Less Than : Branch to statement at label if $t1 is less than $t2"
+        },
+        {
+          "syntax": "blt $t1, -100, label",
+          "description": "Branch if Less Than : Branch to statement at label if $t1 is less than 16-bit immediate"
+        },
+        {
+          "syntax": "blt $t1, 100000, label",
+          "description": "Branch if Less Than : Branch to statement at label if $t1 is less than 32-bit immediate"
+        }
+      ],
+      "snippet": "blt ${1:\\$t1}, ${2:\\$t2}, ${3:label}",
+      "description": "Branch if Less Than : Branch to statement at label if $t1 is less than $t2"
+    },
+    {
+      "mnemonic": "bltu",
+      "forms": [
+        {
+          "syntax": "bltu $t1, $t2, label",
+          "description": "Branch if Less Than Unsigned : Branch to statement at label if $t1 is less than $t2"
+        },
+        {
+          "syntax": "bltu $t1, -100, label",
+          "description": "Branch if Less Than Unsigned : Branch to statement at label if $t1 is less than 16-bit immediate"
+        },
+        {
+          "syntax": "bltu $t1, 100000, label",
+          "description": "Branch if Less Than Unsigned : Branch to statement at label if $t1 is less than 32-bit immediate"
+        }
+      ],
+      "snippet": "bltu ${1:\\$t1}, ${2:\\$t2}, ${3:label}",
+      "description": "Branch if Less Than Unsigned : Branch to statement at label if $t1 is less than $t2"
+    },
+    {
+      "mnemonic": "bnez",
+      "forms": [
+        {
+          "syntax": "bnez $t1, label",
+          "description": "Branch if Not Equal Zero : Branch to statement at label if $t1 is not equal to zero"
+        }
+      ],
+      "snippet": "bnez ${1:\\$t1}, ${2:label}",
+      "description": "Branch if Not Equal Zero : Branch to statement at label if $t1 is not equal to zero"
+    },
+    {
+      "mnemonic": "la",
+      "forms": [
+        {
+          "syntax": "la $t1, ($t2)",
+          "description": "Load Address : Set $t1 to contents of $t2"
+        },
+        {
+          "syntax": "la $t1, -100",
+          "description": "Load Address : Set $t1 to 16-bit immediate (sign-extended)"
+        },
+        {
+          "syntax": "la $t1, 100",
+          "description": "Load Address : Set $t1 to 16-bit immediate (zero-extended)"
+        },
+        {
+          "syntax": "la $t1, 100000",
+          "description": "Load Address : Set $t1 to 32-bit immediate"
+        },
+        {
+          "syntax": "la $t1, 100($t2)",
+          "description": "Load Address : Set $t1 to sum (of $t2 and 16-bit immediate)"
+        },
+        {
+          "syntax": "la $t1, 100000($t2)",
+          "description": "Load Address : Set $t1 to sum (of $t2 and 32-bit immediate)"
+        },
+        {
+          "syntax": "la $t1, label",
+          "description": "Load Address : Set $t1 to label's address"
+        },
+        {
+          "syntax": "la $t1, label($t2)",
+          "description": "Load Address : Set $t1 to sum (of $t2 and label's address)"
+        },
+        {
+          "syntax": "la $t1, label+100000",
+          "description": "Load Address : Set $t1 to sum (of label's address and 32-bit immediate)"
+        },
+        {
+          "syntax": "la $t1, label+100000($t2)",
+          "description": "Load Address : Set $t1 to sum (of label's address, 32-bit immediate, and $t2)"
+        }
+      ],
+      "snippet": "la ${1:\\$t1}, ${2:label}",
+      "description": "Load Address : Set $t1 to label's address"
+    },
+    {
+      "mnemonic": "ld",
+      "forms": [
+        {
+          "syntax": "ld $t1, -100($t2)",
+          "description": "Load Doubleword : Set $t1 and the next register to the 64 bits starting at effective memory byte address"
+        },
+        {
+          "syntax": "ld $t1, 100000",
+          "description": "Load Doubleword : Set $t1 and the next register to the 64 bits starting at effective memory word address"
+        },
+        {
+          "syntax": "ld $t1, label",
+          "description": "Load Doubleword : Set $t1 and the next register to the 64 bits starting at effective memory word address"
+        },
+        {
+          "syntax": "ld $t1, label+100000",
+          "description": "Load Doubleword : Set $t1 and the next register to the 64 bits starting at effective memory word address"
+        },
+        {
+          "syntax": "ld $t1, ($t2)",
+          "description": "Load Doubleword : Set $t1 and the next register to the 64 bits starting at effective memory word address"
+        },
+        {
+          "syntax": "ld $t1, 100000($t2)",
+          "description": "Load Doubleword : Set $t1 and the next register to the 64 bits starting at effective memory word address"
+        },
+        {
+          "syntax": "ld $t1, label($t2)",
+          "description": "Load Doubleword : Set $t1 and the next register to the 64 bits starting at effective memory word address"
+        },
+        {
+          "syntax": "ld $t1, label+100000($t2)",
+          "description": "Load Doubleword : Set $t1 and the next register to the 64 bits starting at effective memory word address"
+        }
+      ],
+      "snippet": "ld ${1:\\$t1}, ${2:label}",
+      "description": "Load Doubleword : Set $t1 and the next register to the 64 bits starting at effective memory word address"
+    },
+    {
+      "mnemonic": "li",
+      "forms": [
+        {
+          "syntax": "li $t1, -100",
+          "description": "Load Immediate : Set $t1 to 16-bit immediate (sign-extended)"
+        },
+        {
+          "syntax": "li $t1, 100",
+          "description": "Load Immediate : Set $t1 to unsigned 16-bit immediate (zero-extended)"
+        },
+        {
+          "syntax": "li $t1, 100000",
+          "description": "Load Immediate : Set $t1 to 32-bit immediate"
+        }
+      ],
+      "snippet": "li ${1:\\$t1}, ${2:100}",
+      "description": "Load Immediate : Set $t1 to unsigned 16-bit immediate (zero-extended)"
+    },
+    {
+      "mnemonic": "move",
+      "forms": [
+        {
+          "syntax": "move $t1, $t2",
+          "description": "MOVE : Set $t1 to contents of $t2"
+        }
+      ],
+      "snippet": "move ${1:\\$t1}, ${2:\\$t2}",
+      "description": "MOVE : Set $t1 to contents of $t2"
+    },
+    {
+      "mnemonic": "mulo",
+      "forms": [
+        {
+          "syntax": "mulo $t1, $t2, $t3",
+          "description": "MULtiplication with Overflow : Set $t1 to low-order 32 bits of the product of $t2 and $t3"
+        },
+        {
+          "syntax": "mulo $t1, $t2, -100",
+          "description": "MULtiplication with Overflow : Set $t1 to low-order 32 bits of the product of $t2 and signed 16-bit immediate"
+        },
+        {
+          "syntax": "mulo $t1, $t2, 100000",
+          "description": "MULtiplication with Overflow : Set $t1 to low-order 32 bits of the product of $t2 and 32-bit immediate"
+        }
+      ],
+      "snippet": "mulo ${1:\\$t1}, ${2:\\$t2}, ${3:\\$t3}",
+      "description": "MULtiplication with Overflow : Set $t1 to low-order 32 bits of the product of $t2 and $t3"
+    },
+    {
+      "mnemonic": "neg",
+      "forms": [
+        {
+          "syntax": "neg $t1, $t2",
+          "description": "NEGate : Set $t1 to negation of $t2"
+        }
+      ],
+      "snippet": "neg ${1:\\$t1}, ${2:\\$t2}",
+      "description": "NEGate : Set $t1 to negation of $t2"
+    },
+    {
+      "mnemonic": "negu",
+      "forms": [
+        {
+          "syntax": "negu $t1, $t2",
+          "description": "NEGate Unsigned : Set $t1 to negation of $t2, no overflow"
+        }
+      ],
+      "snippet": "negu ${1:\\$t1}, ${2:\\$t2}",
+      "description": "NEGate Unsigned : Set $t1 to negation of $t2, no overflow"
+    },
+    {
+      "mnemonic": "nop",
+      "forms": [
+        {
+          "syntax": "nop",
+          "description": "No operation."
+        }
+      ],
+      "snippet": "nop",
+      "description": "No operation: expands to sll $zero, $zero, 0."
+    },
+    {
+      "mnemonic": "not",
+      "forms": [
+        {
+          "syntax": "not $t1, $t2",
+          "description": "Bitwise NOT (bit inversion)"
+        }
+      ],
+      "snippet": "not ${1:\\$t1}, ${2:\\$t2}",
+      "description": "Bitwise NOT (bit inversion)"
+    },
+    {
+      "mnemonic": "rem",
+      "forms": [
+        {
+          "syntax": "rem $t1, $t2, $t3",
+          "description": "REMainder : Set $t1 to (remainder of $t2 divided by $t3)"
+        },
+        {
+          "syntax": "rem $t1, $t2, -100",
+          "description": "REMainder : Set $t1 to (remainder of $t2 divided by 16-bit immediate)"
+        },
+        {
+          "syntax": "rem $t1, $t2, 100000",
+          "description": "REMainder : Set $t1 to (remainder of $t2 divided by 32-bit immediate)"
+        }
+      ],
+      "snippet": "rem ${1:\\$t1}, ${2:\\$t2}, ${3:\\$t3}",
+      "description": "REMainder : Set $t1 to (remainder of $t2 divided by $t3)"
+    },
+    {
+      "mnemonic": "rol",
+      "forms": [
+        {
+          "syntax": "rol $t1, $t2, 10",
+          "description": "ROtate Left : Set $t1 to ($t2 rotated left by number of bit positions specified in 5-bit immediate)"
+        }
+      ],
+      "snippet": "rol ${1:\\$t1}, ${2:\\$t2}, ${3:10}",
+      "description": "ROtate Left : Set $t1 to ($t2 rotated left by number of bit positions specified in 5-bit immediate)"
+    },
+    {
+      "mnemonic": "ror",
+      "forms": [
+        {
+          "syntax": "ror $t1, $t2, 10",
+          "description": "ROtate Right : Set $t1 to ($t2 rotated right by number of bit positions specified in 5-bit immediate)"
+        }
+      ],
+      "snippet": "ror ${1:\\$t1}, ${2:\\$t2}, ${3:10}",
+      "description": "ROtate Right : Set $t1 to ($t2 rotated right by number of bit positions specified in 5-bit immediate)"
+    },
+    {
+      "mnemonic": "sd",
+      "forms": [
+        {
+          "syntax": "sd $t1, -100($t2)",
+          "description": "Store Doubleword : Store contents of $t1 and the next register to the 64 bits starting at effective memory byte address"
+        },
+        {
+          "syntax": "sd $t1, 100000",
+          "description": "Store Doubleword : Store contents of $t1 and the next register to the 64 bits starting at effective memory word address"
+        },
+        {
+          "syntax": "sd $t1, label",
+          "description": "Store Doubleword : Store contents of $t1 and the next register to the 64 bits starting at effective memory word address"
+        },
+        {
+          "syntax": "sd $t1, label+100000",
+          "description": "Store Doubleword : Store contents of $t1 and the next register to the 64 bits starting at effective memory word address"
+        },
+        {
+          "syntax": "sd $t1, ($t2)",
+          "description": "Store Doubleword : Store contents of $t1 and the next register to the 64 bits starting at effective memory word address"
+        },
+        {
+          "syntax": "sd $t1, 100000($t2)",
+          "description": "Store Doubleword : Store contents of $t1 and the next register to the 64 bits starting at effective memory word address"
+        },
+        {
+          "syntax": "sd $t1, label($t2)",
+          "description": "Store Doubleword : Store contents of $t1 and the next register to the 64 bits starting at effective memory word address"
+        },
+        {
+          "syntax": "sd $t1, label+100000($t2)",
+          "description": "Store Doubleword : Store contents of $t1 and the next register to the 64 bits starting at effective memory word address"
+        }
+      ],
+      "snippet": "sd ${1:\\$t1}, ${2:label}",
+      "description": "Store Doubleword : Store contents of $t1 and the next register to the 64 bits starting at effective memory word address"
+    },
+    {
+      "mnemonic": "seq",
+      "forms": [
+        {
+          "syntax": "seq $t1, $t2, $t3",
+          "description": "Set EQual : if $t2 equal to $t3 then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "seq $t1, $t2, -100",
+          "description": "Set EQual : if $t2 equal to 16-bit immediate then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "seq $t1, $t2, 100000",
+          "description": "Set EQual : if $t2 equal to 32-bit immediate then set $t1 to 1 else 0"
+        }
+      ],
+      "snippet": "seq ${1:\\$t1}, ${2:\\$t2}, ${3:\\$t3}",
+      "description": "Set EQual : if $t2 equal to $t3 then set $t1 to 1 else 0"
+    },
+    {
+      "mnemonic": "sge",
+      "forms": [
+        {
+          "syntax": "sge $t1, $t2, $t3",
+          "description": "Set Greater or Equal : if $t2 greater or equal to $t3 then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sge $t1, $t2, -100",
+          "description": "Set Greater or Equal : if $t2 greater or equal to 16-bit immediate then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sge $t1, $t2, 100000",
+          "description": "Set Greater or Equal : if $t2 greater or equal to 32-bit immediate then set $t1 to 1 else 0"
+        }
+      ],
+      "snippet": "sge ${1:\\$t1}, ${2:\\$t2}, ${3:\\$t3}",
+      "description": "Set Greater or Equal : if $t2 greater or equal to $t3 then set $t1 to 1 else 0"
+    },
+    {
+      "mnemonic": "sgeu",
+      "forms": [
+        {
+          "syntax": "sgeu $t1, $t2, $t3",
+          "description": "Set Greater or Equal Unsigned : if $t2 greater or equal to $t3 (unsigned compare) then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sgeu $t1, $t2, -100",
+          "description": "Set Greater or Equal Unsigned : if $t2 greater or equal to 16-bit immediate (unsigned compare) then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sgeu $t1, $t2, 100000",
+          "description": "Set Greater or Equal Unsigned : if $t2 greater or equal to 32-bit immediate (unsigned compare) then set $t1 to 1 else 0"
+        }
+      ],
+      "snippet": "sgeu ${1:\\$t1}, ${2:\\$t2}, ${3:\\$t3}",
+      "description": "Set Greater or Equal Unsigned : if $t2 greater or equal to $t3 (unsigned compare) then set $t1 to 1 else 0"
+    },
+    {
+      "mnemonic": "sgt",
+      "forms": [
+        {
+          "syntax": "sgt $t1, $t2, $t3",
+          "description": "Set Greater Than : if $t2 greater than $t3 then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sgt $t1, $t2, -100",
+          "description": "Set Greater Than : if $t2 greater than 16-bit immediate then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sgt $t1, $t2, 100000",
+          "description": "Set Greater Than : if $t2 greater than 32-bit immediate then set $t1 to 1 else 0"
+        }
+      ],
+      "snippet": "sgt ${1:\\$t1}, ${2:\\$t2}, ${3:\\$t3}",
+      "description": "Set Greater Than : if $t2 greater than $t3 then set $t1 to 1 else 0"
+    },
+    {
+      "mnemonic": "sgtu",
+      "forms": [
+        {
+          "syntax": "sgtu $t1, $t2, $t3",
+          "description": "Set Greater Than Unsigned : if $t2 greater than $t3 (unsigned compare) then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sgtu $t1, $t2, -100",
+          "description": "Set Greater Than Unsigned : if $t2 greater than 16-bit immediate (unsigned compare) then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sgtu $t1, $t2, 100000",
+          "description": "Set Greater Than Unsigned : if $t2 greater than 32-bit immediate (unsigned compare) then set $t1 to 1 else 0"
+        }
+      ],
+      "snippet": "sgtu ${1:\\$t1}, ${2:\\$t2}, ${3:\\$t3}",
+      "description": "Set Greater Than Unsigned : if $t2 greater than $t3 (unsigned compare) then set $t1 to 1 else 0"
+    },
+    {
+      "mnemonic": "sle",
+      "forms": [
+        {
+          "syntax": "sle $t1, $t2, $t3",
+          "description": "Set Less or Equal : if $t2 less or equal to $t3 then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sle $t1, $t2, -100",
+          "description": "Set Less or Equal : if $t2 less or equal to 16-bit immediate then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sle $t1, $t2, 100000",
+          "description": "Set Less or Equal : if $t2 less or equal to 32-bit immediate then set $t1 to 1 else 0"
+        }
+      ],
+      "snippet": "sle ${1:\\$t1}, ${2:\\$t2}, ${3:\\$t3}",
+      "description": "Set Less or Equal : if $t2 less or equal to $t3 then set $t1 to 1 else 0"
+    },
+    {
+      "mnemonic": "sleu",
+      "forms": [
+        {
+          "syntax": "sleu $t1, $t2, $t3",
+          "description": "Set Less or Equal Unsigned: if $t2 less or equal to $t3 (unsigned compare) then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sleu $t1, $t2, -100",
+          "description": "Set Less or Equal Unsigned: if $t2 less or equal to 16-bit immediate (unsigned compare) then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sleu $t1, $t2, 100000",
+          "description": "Set Less or Equal Unsigned: if $t2 less or equal to 32-bit immediate (unsigned compare) then set $t1 to 1 else 0"
+        }
+      ],
+      "snippet": "sleu ${1:\\$t1}, ${2:\\$t2}, ${3:\\$t3}",
+      "description": "Set Less or Equal Unsigned: if $t2 less or equal to $t3 (unsigned compare) then set $t1 to 1 else 0"
+    },
+    {
+      "mnemonic": "sne",
+      "forms": [
+        {
+          "syntax": "sne $t1, $t2, $t3",
+          "description": "Set Not Equal : if $t2 not equal to $t3 then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sne $t1, $t2, -100",
+          "description": "Set Not Equal : if $t2 not equal to 16-bit immediate then set $t1 to 1 else 0"
+        },
+        {
+          "syntax": "sne $t1, $t2, 100000",
+          "description": "Set Not Equal : if $t2 not equal to 32-bit immediate then set $t1 to 1 else 0"
+        }
+      ],
+      "snippet": "sne ${1:\\$t1}, ${2:\\$t2}, ${3:\\$t3}",
+      "description": "Set Not Equal : if $t2 not equal to $t3 then set $t1 to 1 else 0"
+    },
+    {
+      "mnemonic": "subi",
+      "forms": [
+        {
+          "syntax": "subi $t1, $t2, -100",
+          "description": "SUBtraction Immediate : set $t1 to ($t2 minus 16-bit immediate)"
+        },
+        {
+          "syntax": "subi $t1, $t2, 100000",
+          "description": "SUBtraction Immediate : set $t1 to ($t2 minus 32-bit immediate)"
+        }
+      ],
+      "snippet": "subi ${1:\\$t1}, ${2:\\$t2}, ${3:-100}",
+      "description": "SUBtraction Immediate : set $t1 to ($t2 minus 16-bit immediate)"
+    },
+    {
+      "mnemonic": "subiu",
+      "forms": [
+        {
+          "syntax": "subiu $t1, $t2, 100000",
+          "description": "SUBtraction Immediate Unsigned : set $t1 to ($t2 minus 32-bit immediate), no overflow"
+        }
+      ],
+      "snippet": "subiu ${1:\\$t1}, ${2:\\$t2}, ${3:100000}",
+      "description": "SUBtraction Immediate Unsigned : set $t1 to ($t2 minus 32-bit immediate), no overflow"
+    },
+    {
+      "mnemonic": "ulh",
+      "forms": [
+        {
+          "syntax": "ulh $t1, -100($t2)",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, sign-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulh $t1, 100000",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, sign-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulh $t1, label",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, sign-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulh $t1, label+100000",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, sign-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulh $t1, ($t2)",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, sign-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulh $t1, 100000($t2)",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, sign-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulh $t1, label($t2)",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, sign-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulh $t1, label+100000($t2)",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, sign-extended, starting at effective memory byte address"
+        }
+      ],
+      "snippet": "ulh ${1:\\$t1}, ${2:label}",
+      "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, sign-extended, starting at effective memory byte address"
+    },
+    {
+      "mnemonic": "ulhu",
+      "forms": [
+        {
+          "syntax": "ulhu $t1, -100($t2)",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, zero-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulhu $t1, 100000",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, zero-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulhu $t1, label",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, zero-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulhu $t1, label+100000",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, zero-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulhu $t1, ($t2)",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, zero-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulhu $t1, 100000($t2)",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, zero-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulhu $t1, label($t2)",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, zero-extended, starting at effective memory byte address"
+        },
+        {
+          "syntax": "ulhu $t1, label+100000($t2)",
+          "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, zero-extended, starting at effective memory byte address"
+        }
+      ],
+      "snippet": "ulhu ${1:\\$t1}, ${2:label}",
+      "description": "Unaligned Load Halfword : Set $t1 to the 16 bits, zero-extended, starting at effective memory byte address"
+    },
+    {
+      "mnemonic": "ush",
+      "forms": [
+        {
+          "syntax": "ush $t1, -100($t2)",
+          "description": "Unaligned Store Halfword: Store low-order halfword $t1 contents into the 16 bits starting at effective memory byte address"
+        },
+        {
+          "syntax": "ush $t1, 100000",
+          "description": "Unaligned Store Halfword: Store low-order halfword $t1 contents into the 16 bits starting at effective memory byte address"
+        },
+        {
+          "syntax": "ush $t1, label",
+          "description": "Unaligned Store Halfword: Store low-order halfword $t1 contents into the 16 bits starting at effective memory byte address"
+        },
+        {
+          "syntax": "ush $t1, label+100000",
+          "description": "Unaligned Store Halfword: Store low-order halfword $t1 contents into the 16 bits starting at effective memory byte address"
+        },
+        {
+          "syntax": "ush $t1, ($t2)",
+          "description": "Unaligned Store Halfword: Store low-order halfword $t1 contents into the 16 bits starting at effective memory byte address"
+        },
+        {
+          "syntax": "ush $t1, 100000($t2)",
+          "description": "Unaligned Store Halfword: Store low-order halfword $t1 contents into the 16 bits starting at effective memory byte address"
+        },
+        {
+          "syntax": "ush $t1, label($t2)",
+          "description": "Unaligned Store Halfword: Store low-order halfword $t1 contents into the 16 bits starting at effective memory byte address"
+        },
+        {
+          "syntax": "ush $t1, label+100000($t2)",
+          "description": "Unaligned Store Halfword: Store low-order halfword $t1 contents into the 16 bits starting at effective memory byte address"
+        }
+      ],
+      "snippet": "ush ${1:\\$t1}, ${2:label}",
+      "description": "Unaligned Store Halfword: Store low-order halfword $t1 contents into the 16 bits starting at effective memory byte address"
+    }
+  ],
+  "directives": [
+    {
+      "name": ".text",
+      "arguments": "",
+      "section": "any",
+      "description": "Start the text (code) segment. Instructions must be inside .text."
+    },
+    {
+      "name": ".data",
+      "arguments": "",
+      "section": "any",
+      "description": "Start the data segment. .word, .byte, .space and .asciiz must be inside .data."
+    },
+    {
+      "name": ".globl",
+      "arguments": "label",
+      "section": "any",
+      "description": "Declare a label as global. Accepted for MARS compatibility."
+    },
+    {
+      "name": ".align",
+      "arguments": "n",
+      "section": ".data",
+      "description": "Align the data segment to 2^n bytes. .align 0 disables automatic .word alignment."
+    },
+    {
+      "name": ".word",
+      "arguments": "value[, ...]",
+      "section": ".data",
+      "description": "Store 32-bit words. Values may be integers or label addresses."
+    },
+    {
+      "name": ".byte",
+      "arguments": "value[, ...]",
+      "section": ".data",
+      "description": "Store 8-bit bytes (-128 to 255)."
+    },
+    {
+      "name": ".space",
+      "arguments": "n",
+      "section": ".data",
+      "description": "Reserve n zero-filled bytes (maximum 4 MiB)."
+    },
+    {
+      "name": ".asciiz",
+      "arguments": "\"text\"",
+      "section": ".data",
+      "description": "Store a null-terminated string. Non-ASCII characters keep their low byte, like MARS."
+    }
+  ],
+  "registers": [
+    {
+      "name": "$zero",
+      "number": 0,
+      "aliases": [
+        "$0"
+      ],
+      "description": "Constant zero: reads as 0, writes are ignored."
+    },
+    {
+      "name": "$at",
+      "number": 1,
+      "aliases": [
+        "$1"
+      ],
+      "description": "Assembler temporary: reserved for pseudo-instruction expansion."
+    },
+    {
+      "name": "$v0",
+      "number": 2,
+      "aliases": [
+        "$2"
+      ],
+      "description": "Expression result and syscall return value."
+    },
+    {
+      "name": "$v1",
+      "number": 3,
+      "aliases": [
+        "$3"
+      ],
+      "description": "Expression result and syscall return value."
+    },
+    {
+      "name": "$a0",
+      "number": 4,
+      "aliases": [
+        "$4"
+      ],
+      "description": "First argument register (also the syscall argument)."
+    },
+    {
+      "name": "$a1",
+      "number": 5,
+      "aliases": [
+        "$5"
+      ],
+      "description": "Second argument register."
+    },
+    {
+      "name": "$a2",
+      "number": 6,
+      "aliases": [
+        "$6"
+      ],
+      "description": "Third argument register."
+    },
+    {
+      "name": "$a3",
+      "number": 7,
+      "aliases": [
+        "$7"
+      ],
+      "description": "Fourth argument register."
+    },
+    {
+      "name": "$t0",
+      "number": 8,
+      "aliases": [
+        "$8"
+      ],
+      "description": "Temporary register (caller-saved)."
+    },
+    {
+      "name": "$t1",
+      "number": 9,
+      "aliases": [
+        "$9"
+      ],
+      "description": "Temporary register (caller-saved)."
+    },
+    {
+      "name": "$t2",
+      "number": 10,
+      "aliases": [
+        "$10"
+      ],
+      "description": "Temporary register (caller-saved)."
+    },
+    {
+      "name": "$t3",
+      "number": 11,
+      "aliases": [
+        "$11"
+      ],
+      "description": "Temporary register (caller-saved)."
+    },
+    {
+      "name": "$t4",
+      "number": 12,
+      "aliases": [
+        "$12"
+      ],
+      "description": "Temporary register (caller-saved)."
+    },
+    {
+      "name": "$t5",
+      "number": 13,
+      "aliases": [
+        "$13"
+      ],
+      "description": "Temporary register (caller-saved)."
+    },
+    {
+      "name": "$t6",
+      "number": 14,
+      "aliases": [
+        "$14"
+      ],
+      "description": "Temporary register (caller-saved)."
+    },
+    {
+      "name": "$t7",
+      "number": 15,
+      "aliases": [
+        "$15"
+      ],
+      "description": "Temporary register (caller-saved)."
+    },
+    {
+      "name": "$s0",
+      "number": 16,
+      "aliases": [
+        "$16"
+      ],
+      "description": "Saved register (callee-saved)."
+    },
+    {
+      "name": "$s1",
+      "number": 17,
+      "aliases": [
+        "$17"
+      ],
+      "description": "Saved register (callee-saved)."
+    },
+    {
+      "name": "$s2",
+      "number": 18,
+      "aliases": [
+        "$18"
+      ],
+      "description": "Saved register (callee-saved)."
+    },
+    {
+      "name": "$s3",
+      "number": 19,
+      "aliases": [
+        "$19"
+      ],
+      "description": "Saved register (callee-saved)."
+    },
+    {
+      "name": "$s4",
+      "number": 20,
+      "aliases": [
+        "$20"
+      ],
+      "description": "Saved register (callee-saved)."
+    },
+    {
+      "name": "$s5",
+      "number": 21,
+      "aliases": [
+        "$21"
+      ],
+      "description": "Saved register (callee-saved)."
+    },
+    {
+      "name": "$s6",
+      "number": 22,
+      "aliases": [
+        "$22"
+      ],
+      "description": "Saved register (callee-saved)."
+    },
+    {
+      "name": "$s7",
+      "number": 23,
+      "aliases": [
+        "$23"
+      ],
+      "description": "Saved register (callee-saved)."
+    },
+    {
+      "name": "$t8",
+      "number": 24,
+      "aliases": [
+        "$24"
+      ],
+      "description": "Temporary register (caller-saved)."
+    },
+    {
+      "name": "$t9",
+      "number": 25,
+      "aliases": [
+        "$25"
+      ],
+      "description": "Temporary register (caller-saved)."
+    },
+    {
+      "name": "$k0",
+      "number": 26,
+      "aliases": [
+        "$26"
+      ],
+      "description": "Kernel register: reserved by the operating system."
+    },
+    {
+      "name": "$k1",
+      "number": 27,
+      "aliases": [
+        "$27"
+      ],
+      "description": "Kernel register: reserved by the operating system."
+    },
+    {
+      "name": "$gp",
+      "number": 28,
+      "aliases": [
+        "$28"
+      ],
+      "description": "Global pointer."
+    },
+    {
+      "name": "$sp",
+      "number": 29,
+      "aliases": [
+        "$29"
+      ],
+      "description": "Stack pointer. Moth starts it at 0x7ffffffc."
+    },
+    {
+      "name": "$fp",
+      "number": 30,
+      "aliases": [
+        "$30"
+      ],
+      "description": "Frame pointer."
+    },
+    {
+      "name": "$ra",
+      "number": 31,
+      "aliases": [
+        "$31"
+      ],
+      "description": "Return address used by jal."
+    }
+  ],
+  "syscalls": [
+    {
+      "service": 1,
+      "description": "Print the integer in $a0."
+    },
+    {
+      "service": 4,
+      "description": "Print the null-terminated string at the address in $a0."
+    },
+    {
+      "service": 5,
+      "description": "Read an integer into $v0."
+    },
+    {
+      "service": 8,
+      "description": "Read a string into the buffer at $a0, at most $a1 bytes including the null."
+    },
+    {
+      "service": 10,
+      "description": "Exit the program."
+    },
+    {
+      "service": 11,
+      "description": "Print the character in $a0."
+    },
+    {
+      "service": 12,
+      "description": "Read a character into $v0."
+    },
+    {
+      "service": 17,
+      "description": "Exit the program (exit2)."
+    }
+  ]
+}

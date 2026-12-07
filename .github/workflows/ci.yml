@@ -33,7 +33,7 @@ jobs:
       - name: Install
         run: python -m pip install -e ".[dev]"
       - name: Test
-        run: python -m pytest --ignore=tests/test_ui.py
+        run: python -m pytest
 
   ui:
     name: ui (${{ matrix.os }})
@@ -43,23 +43,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    env:
-      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install Qt system libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1
       - name: Install
         run: python -m pip install -e ".[dev,ui]"
-      - name: Test UI
-        run: python -m pytest tests/test_ui.py -rs
+      - name: Desktop smoke test
+        run: python -m pytest tests/test_desktop_api.py tests/test_desktop_fixtures.py -q
 
   lint:
     name: lint
@@ -77,3 +70,31 @@ jobs:
         run: ruff check .
       - name: Ruff format
         run: ruff format --check .
+
+  web:
+    name: web (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm run build
+      - name: Lint
+        run: pnpm run lint
