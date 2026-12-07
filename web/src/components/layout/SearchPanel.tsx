@@ -172,8 +172,8 @@ export function SearchPanel({ width }: { width?: number }) {
     const mid = m.text.slice(m.start, m.end)
     const after = m.text.slice(m.end, m.end + 40)
     return (
-      <div className="mono text-[12px] text-[#cfd6d1] truncate pl-2">
-        {before}<span className="bg-[#3a5a2a] text-[#eaf4e6] rounded-[2px] px-[1px]">{mid}</span>{after}
+      <div className="mono text-[12px] text-[var(--text-soft)] truncate pl-2">
+        {before}<span className="bg-[var(--green-line-6)] text-[var(--green-text-5)] rounded-[2px] px-[1px]">{mid}</span>{after}
       </div>
     )
   }
@@ -199,15 +199,15 @@ export function SearchPanel({ width }: { width?: number }) {
                 onKeyDown={(e) => { if (e.key === 'Enter') rememberQuery() }}
                 placeholder="Search"
                 list="moth-search-history"
-                className="w-full bg-[#0f1111] border border-[#2a3330] focus:border-[#3f6a45] rounded px-2 py-1.5 pr-[84px] text-[12px] text-[var(--text)] outline-none"
+                className="w-full bg-[var(--surface-2)] border border-[var(--line-strong)] focus:border-[var(--green-line-3)] rounded px-2 py-1.5 pr-[84px] text-[12px] text-[var(--text)] outline-none"
               />
               <datalist id="moth-search-history">
                 {history.map((h) => <option key={h} value={h} />)}
               </datalist>
               <div className="absolute right-1 top-1 flex items-center gap-0.5">
-                <button onClick={() => { const next = !caseSensitive; setCaseSensitive(next); const active = [next ? 'Match Case' : null, wholeWord ? 'Whole Word' : null, useRegex ? 'Regex' : null].filter(Boolean); setStatus(active.length ? `Active: ${active.join(', ')}` : 'No search options active') }} title="Match Case" aria-pressed={caseSensitive} className={`p-1 rounded border transition-colors ${caseSensitive ? 'text-[#d7ffe0] bg-[#2f6a3a] border-[#7fd06f] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.35)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[#141717]'}`}><CaseSensitive size={14} /></button>
-                <button onClick={() => { const next = !wholeWord; setWholeWord(next); const active = [caseSensitive ? 'Match Case' : null, next ? 'Whole Word' : null, useRegex ? 'Regex' : null].filter(Boolean); setStatus(active.length ? `Active: ${active.join(', ')}` : 'No search options active') }} title="Match Whole Word" aria-pressed={wholeWord} className={`p-1 rounded border transition-colors ${wholeWord ? 'text-[#d7ffe0] bg-[#2f6a3a] border-[#7fd06f] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.35)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[#141717]'}`}><WholeWord size={14} /></button>
-                <button onClick={() => { const next = !useRegex; setUseRegex(next); const active = [caseSensitive ? 'Match Case' : null, wholeWord ? 'Whole Word' : null, next ? 'Regex' : null].filter(Boolean); setStatus(active.length ? `Active: ${active.join(', ')}` : 'No search options active') }} title="Use Regular Expression" aria-pressed={useRegex} className={`p-1 rounded border transition-colors ${useRegex ? 'text-[#d7ffe0] bg-[#2f6a3a] border-[#7fd06f] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.35)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[#141717]'}`}><Regex size={14} /></button>
+                <button onClick={() => { const next = !caseSensitive; setCaseSensitive(next); const active = [next ? 'Match Case' : null, wholeWord ? 'Whole Word' : null, useRegex ? 'Regex' : null].filter(Boolean); setStatus(active.length ? `Active: ${active.join(', ')}` : 'No search options active') }} title="Match Case" aria-pressed={caseSensitive} className={`p-1 rounded border transition-colors ${caseSensitive ? 'text-[var(--green-text)] bg-[var(--green-strong)] border-[var(--green-bright)] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.35)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[var(--hover)]'}`}><CaseSensitive size={14} /></button>
+                <button onClick={() => { const next = !wholeWord; setWholeWord(next); const active = [caseSensitive ? 'Match Case' : null, next ? 'Whole Word' : null, useRegex ? 'Regex' : null].filter(Boolean); setStatus(active.length ? `Active: ${active.join(', ')}` : 'No search options active') }} title="Match Whole Word" aria-pressed={wholeWord} className={`p-1 rounded border transition-colors ${wholeWord ? 'text-[var(--green-text)] bg-[var(--green-strong)] border-[var(--green-bright)] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.35)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[var(--hover)]'}`}><WholeWord size={14} /></button>
+                <button onClick={() => { const next = !useRegex; setUseRegex(next); const active = [caseSensitive ? 'Match Case' : null, wholeWord ? 'Whole Word' : null, next ? 'Regex' : null].filter(Boolean); setStatus(active.length ? `Active: ${active.join(', ')}` : 'No search options active') }} title="Use Regular Expression" aria-pressed={useRegex} className={`p-1 rounded border transition-colors ${useRegex ? 'text-[var(--green-text)] bg-[var(--green-strong)] border-[var(--green-bright)] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.35)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[var(--hover)]'}`}><Regex size={14} /></button>
               </div>
             </div>
 
@@ -218,17 +218,17 @@ export function SearchPanel({ width }: { width?: number }) {
                   value={replaceText}
                   onChange={(e) => setReplaceText(e.target.value)}
                   placeholder="Replace"
-                  className="flex-1 min-w-0 bg-[#0f1111] border border-[#2a3330] focus:border-[#3f6a45] rounded px-2 py-1.5 text-[12px] text-[var(--text)] outline-none"
+                  className="flex-1 min-w-0 bg-[var(--surface-2)] border border-[var(--line-strong)] focus:border-[var(--green-line-3)] rounded px-2 py-1.5 text-[12px] text-[var(--text)] outline-none"
                 />
-                <button title="Replace (current file)" onClick={() => { rememberQuery(); replaceInFile(currentFile, false) }} className="p-1.5 rounded text-[var(--muted)] hover:text-[#d7ffe0] hover:bg-[#1a2f1a] active:bg-[#2f6a3a] active:text-white border border-transparent hover:border-[#3f6a45] active:border-[#7fd06f]"><Replace size={15} /></button>
-                <button title="Replace All (project)" onClick={replaceAllProject} className="p-1.5 rounded text-[var(--muted)] hover:text-[#d7ffe0] hover:bg-[#1a2f1a] active:bg-[#2f6a3a] active:text-white border border-transparent hover:border-[#3f6a45] active:border-[#7fd06f]"><ReplaceAll size={15} /></button>
+                <button title="Replace (current file)" onClick={() => { rememberQuery(); replaceInFile(currentFile, false) }} className="p-1.5 rounded text-[var(--muted)] hover:text-[var(--green-text)] hover:bg-[var(--green-bg-4)] active:bg-[var(--green-strong)] active:text-white border border-transparent hover:border-[var(--green-line-3)] active:border-[var(--green-bright)]"><Replace size={15} /></button>
+                <button title="Replace All (project)" onClick={replaceAllProject} className="p-1.5 rounded text-[var(--muted)] hover:text-[var(--green-text)] hover:bg-[var(--green-bg-4)] active:bg-[var(--green-strong)] active:text-white border border-transparent hover:border-[var(--green-line-3)] active:border-[var(--green-bright)]"><ReplaceAll size={15} /></button>
               </div>
             )}
 
             <div className="flex flex-wrap gap-1 px-0.5">
-              <span className={`text-[10px] px-1.5 py-0.5 rounded border ${caseSensitive ? 'text-[#d7ffe0] bg-[#2f6a3a] border-[#7fd06f]' : 'text-[var(--muted)] bg-[#121515] border-[#2a3330]'}`}>Aa {caseSensitive ? 'ON' : 'OFF'}</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded border ${wholeWord ? 'text-[#d7ffe0] bg-[#2f6a3a] border-[#7fd06f]' : 'text-[var(--muted)] bg-[#121515] border-[#2a3330]'}`}>Word {wholeWord ? 'ON' : 'OFF'}</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded border ${useRegex ? 'text-[#d7ffe0] bg-[#2f6a3a] border-[#7fd06f]' : 'text-[var(--muted)] bg-[#121515] border-[#2a3330]'}`}>.* {useRegex ? 'ON' : 'OFF'}</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded border ${caseSensitive ? 'text-[var(--green-text)] bg-[var(--green-strong)] border-[var(--green-bright)]' : 'text-[var(--muted)] bg-[var(--surface-4)] border-[var(--line-strong)]'}`}>Aa {caseSensitive ? 'ON' : 'OFF'}</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded border ${wholeWord ? 'text-[var(--green-text)] bg-[var(--green-strong)] border-[var(--green-bright)]' : 'text-[var(--muted)] bg-[var(--surface-4)] border-[var(--line-strong)]'}`}>Word {wholeWord ? 'ON' : 'OFF'}</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded border ${useRegex ? 'text-[var(--green-text)] bg-[var(--green-strong)] border-[var(--green-bright)]' : 'text-[var(--muted)] bg-[var(--surface-4)] border-[var(--line-strong)]'}`}>.* {useRegex ? 'ON' : 'OFF'}</span>
             </div>
 
             <button onClick={() => setShowFilters(v=>!v)} className="text-[11px] text-[var(--muted)] hover:text-[var(--text)] flex items-center gap-1">
@@ -236,11 +236,11 @@ export function SearchPanel({ width }: { width?: number }) {
             </button>
             {showFilters && (
               <div className="space-y-1">
-                <input value={include} onChange={(e)=>setInclude(e.target.value)} placeholder="files to include (e.g. .asm)" className="w-full bg-[#0f1111] border border-[#2a3330] rounded px-2 py-1 text-[11px] text-[var(--text)] outline-none" />
-                <input value={exclude} onChange={(e)=>setExclude(e.target.value)} placeholder="files to exclude" className="w-full bg-[#0f1111] border border-[#2a3330] rounded px-2 py-1 text-[11px] text-[var(--text)] outline-none" />
+                <input value={include} onChange={(e)=>setInclude(e.target.value)} placeholder="files to include (e.g. .asm)" className="w-full bg-[var(--surface-2)] border border-[var(--line-strong)] rounded px-2 py-1 text-[11px] text-[var(--text)] outline-none" />
+                <input value={exclude} onChange={(e)=>setExclude(e.target.value)} placeholder="files to exclude" className="w-full bg-[var(--surface-2)] border border-[var(--line-strong)] rounded px-2 py-1 text-[11px] text-[var(--text)] outline-none" />
               </div>
             )}
-            {status && <div className="text-[11px] text-[#d7ffe0] bg-[#1a2f1a] border border-[#3f6a45] rounded px-2 py-1">{status}</div>}
+            {status && <div className="text-[11px] text-[var(--green-text)] bg-[var(--green-bg-4)] border border-[var(--green-line-3)] rounded px-2 py-1">{status}</div>}
           </div>
         </div>
       </div>
@@ -250,8 +250,8 @@ export function SearchPanel({ width }: { width?: number }) {
           <span>{query ? `${results.length} results in ${grouped.length} files` : 'No search yet'}</span>
           <div className="flex items-center gap-1">
             {query && <span className="text-[10px] mr-1">{results.length ? `${matchIndex + 1}/${results.length}` : '0/0'}</span>}
-            <button onClick={() => goMatch(-1)} title="Previous match" className="p-1 rounded hover:bg-[#141717] hover:text-[var(--text)]"><ArrowUp size={13} /></button>
-            <button onClick={() => goMatch(1)} title="Next match" className="p-1 rounded hover:bg-[#141717] hover:text-[var(--text)]"><ArrowDown size={13} /></button>
+            <button onClick={() => goMatch(-1)} title="Previous match" className="p-1 rounded hover:bg-[var(--hover)] hover:text-[var(--text)]"><ArrowUp size={13} /></button>
+            <button onClick={() => goMatch(1)} title="Next match" className="p-1 rounded hover:bg-[var(--hover)] hover:text-[var(--text)]"><ArrowDown size={13} /></button>
           </div>
         </div>
         {!query && <div className="px-4 py-3 text-[12px] text-[var(--muted)]">Type to search across the project.</div>}
@@ -260,20 +260,20 @@ export function SearchPanel({ width }: { width?: number }) {
         {grouped.map(([file, matches]) => {
           const isCollapsed = !!collapsed[file]
           return (
-            <div key={file} className="border-b border-[#1a1d1d]">
+            <div key={file} className="border-b border-[var(--line-soft)]">
               <button
                 onClick={() => setCollapsed((c) => ({ ...c, [file]: !c[file] }))}
-                className="w-full flex items-center gap-1 px-2 py-1.5 text-[12px] hover:bg-[#141717] text-left"
+                className="w-full flex items-center gap-1 px-2 py-1.5 text-[12px] hover:bg-[var(--hover)] text-left"
               >
                 {isCollapsed ? <ChevronRight size={14} className="text-[var(--muted)]" /> : <ChevronDown size={14} className="text-[var(--muted)]" />}
-                <span className="text-[#d7ddd9] truncate">{file}</span>
-                <span className="ml-auto text-[10px] text-[var(--muted)] bg-[#161a1a] px-1.5 rounded">{matches.length}</span>
+                <span className="text-[var(--text-2)] truncate">{file}</span>
+                <span className="ml-auto text-[10px] text-[var(--muted)] bg-[var(--surface-6)] px-1.5 rounded">{matches.length}</span>
               </button>
               {!isCollapsed && matches.map((m, idx) => (
                 <button
                   key={`${m.file}-${m.line}-${m.start}-${idx}`}
                   onClick={() => { rememberQuery(); requestReveal(m.file, m.line) }}
-                  className="w-full px-6 py-1 hover:bg-[#161919] text-left"
+                  className="w-full px-6 py-1 hover:bg-[var(--surface-5)] text-left"
                   title={`${m.file}:${m.line}`}
                 >
                   <div className="flex items-center gap-2 text-[10px] text-[var(--muted)]">

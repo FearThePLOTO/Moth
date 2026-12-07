@@ -85,6 +85,12 @@ export default function App() {
     [],
   )
 
+  // Apply the persisted theme to the whole document (CSS variables switch).
+  const editorTheme = useMothStore((s) => s.editorTheme)
+  useEffect(() => {
+    document.documentElement.dataset.theme = editorTheme
+  }, [editorTheme])
+
   const drag = useRef<{ kind: DragKind; x: number; y: number; left: number; right: number; term: number; debug: number; panelH?: number }>({
     kind: null, x: 0, y: 0, left: DEFAULT_LEFT, right: DEFAULT_RIGHT, term: DEFAULT_TERMINAL, debug: DEFAULT_DEBUG,
   })
@@ -101,7 +107,7 @@ export default function App() {
   const tabsStacked = rightWidth < 300
   const tabLabel = (t: RightTab) => (tabsCompact ? (t === 'registers' ? 'REGS' : 'MEM') : t.toUpperCase())
   const formatSelector = (
-    <div className="flex items-center gap-0.5 rounded-md border border-[var(--line)] bg-[#0d0f0f] p-0.5 shrink-0" title="Value format (applies to Registers and Memory)">
+    <div className="flex items-center gap-0.5 rounded-md border border-[var(--line)] bg-[var(--surface)] p-0.5 shrink-0" title="Value format (applies to Registers and Memory)">
       {formats.map((f) => (
         <button
           key={f.id}
@@ -109,7 +115,7 @@ export default function App() {
           aria-pressed={valueFormat === f.id}
           className={`mono px-1.5 py-1 rounded text-[10px] transition-colors ${
             valueFormat === f.id
-              ? 'bg-[#2f6a3a] text-[#eaffea] font-semibold shadow-[inset_0_0_0_1px_rgba(127,208,111,0.5)]'
+              ? 'bg-[var(--green-strong)] text-[var(--green-text-2)] font-semibold shadow-[inset_0_0_0_1px_rgba(127,208,111,0.5)]'
               : 'text-[var(--muted)] hover:text-[var(--text)]'
           }`}
         >
@@ -196,8 +202,8 @@ export default function App() {
   // Full Screen Editor: app chrome hidden, editor fills the frame (Esc exits)
   if (editorFullscreen) {
     return (
-      <div className="h-screen min-w-[0px] bg-[#050606] text-[var(--text)] p-3">
-        <div className="h-full w-full border border-[#1f2a22] rounded-xl overflow-hidden shadow-[0_18px_60px_rgba(0,0,0,.65)] bg-[var(--bg)] flex flex-col">
+      <div className="h-screen min-w-[0px] bg-[var(--bg-deep)] text-[var(--text)] p-3">
+        <div className="h-full w-full border border-[var(--green-bg-8)] rounded-xl overflow-hidden shadow-[0_18px_60px_rgba(0,0,0,.65)] bg-[var(--bg)] flex flex-col">
           <EditorPanel />
         </div>
       </div>
@@ -205,20 +211,20 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen min-w-[1100px] bg-[#050606] text-[var(--text)] p-3">
-      <div className="h-full w-full border border-[#1f2a22] rounded-xl overflow-hidden shadow-[0_18px_60px_rgba(0,0,0,.65)] bg-[var(--bg)] flex flex-col">
+    <div className="h-screen min-w-[1100px] bg-[var(--bg-deep)] text-[var(--text)] p-3">
+      <div className="h-full w-full border border-[var(--green-bg-8)] rounded-xl overflow-hidden shadow-[0_18px_60px_rgba(0,0,0,.65)] bg-[var(--bg)] flex flex-col">
         <MenuBar registry={commandRegistry} />
         <div className="flex-1 min-h-0 flex">
           <ActivityBar />
           {showExplorer ? (
             <>
               {leftView === 'search' ? <SearchPanel width={leftWidth} /> : <Explorer width={leftWidth} />}
-              <div onMouseDown={startDrag('left')} onDoubleClick={resetSize('left')} className="group relative w-[2px] cursor-col-resize bg-[var(--line)] hover:bg-[#5fae52]/70 active:bg-[#5fae52] transition-colors shrink-0" title="Drag to resize • Double-click to reset">
+              <div onMouseDown={startDrag('left')} onDoubleClick={resetSize('left')} className="group relative w-[2px] cursor-col-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize • Double-click to reset">
                 <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
               </div>
             </>
           ) : (
-            <div onMouseDown={openAndDrag('left')} className="w-[4px] cursor-col-resize bg-transparent hover:bg-[#5fae52]/40 shrink-0" title="Drag to open side panel" />
+            <div onMouseDown={openAndDrag('left')} className="w-[4px] cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40 shrink-0" title="Drag to open side panel" />
           )}
 
           <main className="flex-1 min-w-0 flex flex-col">
@@ -227,7 +233,7 @@ export default function App() {
               <EditorPanel />
               {rightVisible ? (
                 <>
-                  <div onMouseDown={startDrag('right')} onDoubleClick={resetSize('right')} className="group relative w-[2px] cursor-col-resize bg-[var(--line)] hover:bg-[#5fae52]/70 active:bg-[#5fae52] transition-colors shrink-0" title="Drag to resize • Double-click to reset">
+                  <div onMouseDown={startDrag('right')} onDoubleClick={resetSize('right')} className="group relative w-[2px] cursor-col-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize • Double-click to reset">
                     <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
                   </div>
                   <aside style={{ width: rightWidth }} className="min-w-0 shrink-0 border-l border-[var(--line)] bg-[var(--panel)] flex flex-col min-h-0">
@@ -242,7 +248,7 @@ export default function App() {
                     {showDebugSection && !showRegsMemSection && (
                       <div
                         onMouseDown={(e) => { useMothStore.setState({ showRegsMemSection: true }); startDrag('debug')(e) }}
-                        className="relative h-[8px] shrink-0 cursor-row-resize bg-[var(--line)] hover:bg-[#5fae52]/70 active:bg-[#5fae52] transition-colors"
+                        className="relative h-[8px] shrink-0 cursor-row-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors"
                         title="Drag down to open Registers / Memory"
                       >
                         <div className="absolute inset-x-0 -inset-y-1.5" />
@@ -250,7 +256,7 @@ export default function App() {
                     )}
 
                     {showDebugSection && showRegsMemSection && (
-                      <div onMouseDown={startDrag('debug')} onDoubleClick={resetSize('debug')} className="group relative h-[2px] cursor-row-resize bg-[var(--line)] hover:bg-[#5fae52]/70 active:bg-[#5fae52] transition-colors shrink-0" title="Drag to resize debug/registers area">
+                      <div onMouseDown={startDrag('debug')} onDoubleClick={resetSize('debug')} className="group relative h-[2px] cursor-row-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize debug/registers area">
                         <div className="absolute inset-x-0 -top-1.5 -bottom-1.5" />
                       </div>
                     )}
@@ -258,7 +264,7 @@ export default function App() {
                     {!showDebugSection && showRegsMemSection && (
                       <div
                         onMouseDown={(e) => { useMothStore.setState({ showDebugSection: true }); startDrag('debug')(e) }}
-                        className="relative h-[8px] shrink-0 cursor-row-resize bg-[var(--line)] hover:bg-[#5fae52]/70 active:bg-[#5fae52] transition-colors"
+                        className="relative h-[8px] shrink-0 cursor-row-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors"
                         title="Drag up to open Run & Debug"
                       >
                         <div className="absolute inset-x-0 -inset-y-1.5" />
@@ -267,9 +273,9 @@ export default function App() {
 
                     {showRegsMemSection && (
                       <div className="flex-1 min-h-0 flex flex-col">
-                        <div className={`border-b border-[var(--line)] bg-[#101212] shrink-0 px-3 ${tabsStacked ? 'py-2 flex flex-col gap-1.5' : 'py-2 flex items-center gap-2'}`}>
+                        <div className={`border-b border-[var(--line)] bg-[var(--panel-alt)] shrink-0 px-3 ${tabsStacked ? 'py-2 flex flex-col gap-1.5' : 'py-2 flex items-center gap-2'}`}>
                           <div className="flex items-center gap-2 w-full min-w-0">
-                            <div role="tablist" aria-label="Registers and Memory" className="flex flex-1 min-w-0 items-center gap-0.5 rounded-md border border-[var(--line)] bg-[#0d0f0f] p-0.5">
+                            <div role="tablist" aria-label="Registers and Memory" className="flex flex-1 min-w-0 items-center gap-0.5 rounded-md border border-[var(--line)] bg-[var(--surface)] p-0.5">
                               {tabs.map((t) => {
                                 const active = tab === t
                                 const badge = t === 'registers' ? changedCount : memoryRows
@@ -283,18 +289,18 @@ export default function App() {
                                     title={t === 'registers' ? (changedCount ? `Registers — ${changedCount} register(s) changed in last step` : 'Registers') : `Memory — ${memoryRows} rows`}
                                     className={`flex flex-1 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded px-2 py-1.5 text-[11px] tracking-[0.06em] transition-colors ${
                                       active
-                                        ? 'bg-[#2f6a3a] text-[#eaffea] font-semibold shadow-[inset_0_0_0_1px_rgba(127,208,111,0.5)]'
-                                        : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[#141717]'
+                                        ? 'bg-[var(--green-strong)] text-[var(--green-text-2)] font-semibold shadow-[inset_0_0_0_1px_rgba(127,208,111,0.5)]'
+                                        : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--hover)]'
                                     }`}
                                   >
                                     <span className="min-w-0 truncate">{tabLabel(t)}</span>
                                     {showBadge && (
                                       <span className={`shrink-0 mono rounded-full text-[9px] leading-none px-1.5 py-[3px] ${
                                         t === 'registers'
-                                          ? 'bg-[rgba(215,196,107,0.22)] text-[#ffe9a8] border border-[rgba(215,196,107,0.45)]'
+                                          ? 'bg-[rgba(215,196,107,0.22)] text-[var(--yellow-bright-2)] border border-[rgba(215,196,107,0.45)]'
                                           : active
-                                            ? 'bg-black/30 text-[#d7ffe0] border border-[rgba(255,255,255,0.18)]'
-                                            : 'bg-[#1c2120] text-[var(--muted)] border border-[var(--line)]'
+                                            ? 'bg-black/30 text-[var(--green-text)] border border-[rgba(255,255,255,0.18)]'
+                                            : 'bg-[var(--line-dark)] text-[var(--muted)] border border-[var(--line)]'
                                       }`}>
                                         {badge}
                                       </span>
@@ -304,7 +310,7 @@ export default function App() {
                               })}
                             </div>
                             {!tabsStacked && formatSelector}
-                            <button onClick={toggleRegsMemSection} title="Close registers/memory section" className="w-7 h-7 shrink-0 rounded flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[#141717]">
+                            <button onClick={toggleRegsMemSection} title="Close registers/memory section" className="w-7 h-7 shrink-0 rounded flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--hover)]">
                               <X size={14} />
                             </button>
                           </div>
@@ -323,20 +329,20 @@ export default function App() {
                   </aside>
                 </>
               ) : (
-                <div onMouseDown={openAndDrag('right')} className="w-[4px] cursor-col-resize bg-transparent hover:bg-[#5fae52]/40 shrink-0" title="Drag to open panel" />
+                <div onMouseDown={openAndDrag('right')} className="w-[4px] cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40 shrink-0" title="Drag to open panel" />
               )}
             </div>
             )}
 
             {showTerminal ? (
               <>
-                {!terminalMaximized && <div onMouseDown={startDrag('terminal')} onDoubleClick={resetSize('terminal')} className="group relative h-[2px] cursor-row-resize bg-[var(--line)] hover:bg-[#5fae52]/70 active:bg-[#5fae52] transition-colors shrink-0" title="Drag to resize • Double-click to reset">
+                {!terminalMaximized && <div onMouseDown={startDrag('terminal')} onDoubleClick={resetSize('terminal')} className="group relative h-[2px] cursor-row-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize • Double-click to reset">
                   <div className="absolute inset-x-0 -top-1.5 -bottom-1.5" />
                 </div>}
                 <TerminalPanel height={terminalHeight} maximized={terminalMaximized} />
               </>
             ) : (
-              <div onMouseDown={openAndDrag('terminal')} className="h-[4px] cursor-row-resize bg-transparent hover:bg-[#5fae52]/40 shrink-0" title="Drag to open terminal" />
+              <div onMouseDown={openAndDrag('terminal')} className="h-[4px] cursor-row-resize bg-transparent hover:bg-[var(--accent)]/40 shrink-0" title="Drag to open terminal" />
             )}
           </main>
         </div>

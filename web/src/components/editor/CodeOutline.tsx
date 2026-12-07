@@ -12,8 +12,8 @@ const kindIcon: Record<OutlineKind, typeof FunctionSquare> = {
 
 const kindClass: Record<OutlineKind, string> = {
   section: 'text-[var(--accent)]',
-  function: 'text-[#cfd6d1]',
-  data: 'text-[#9db8a4]',
+  function: 'text-[var(--text-soft)]',
+  data: 'text-[var(--green-muted-2)]',
   global: 'text-[var(--yellow)]',
 }
 
@@ -34,12 +34,12 @@ export function CodeOutline() {
       >
         {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
         <span>OUTLINE</span>
-        <span className="ml-auto text-[10px] text-[#6f7b77]">{symbols.length || ''}</span>
+        <span className="ml-auto text-[10px] text-[var(--muted-2)]">{symbols.length || ''}</span>
       </button>
       {!collapsed && (
         <div className="flex-1 min-h-0 overflow-auto pb-2">
           {symbols.length === 0 ? (
-            <div className="px-4 py-2 text-[11px] text-[#6f7b77]">
+            <div className="px-4 py-2 text-[11px] text-[var(--muted-2)]">
               No sections or labels in this file yet.
             </div>
           ) : (
@@ -50,13 +50,13 @@ export function CodeOutline() {
                   key={`${sym.line}-${sym.label}-${i}`}
                   onClick={() => requestReveal(fileName, sym.line)}
                   title={`${sym.label} — line ${sym.line} (${sym.section})`}
-                  className="w-full flex items-center gap-2 px-3 py-[5px] text-left hover:bg-[#141717] group"
+                  className="w-full flex items-center gap-2 px-3 py-[5px] text-left hover:bg-[var(--hover)] group"
                 >
                   <Icon size={13} className={`shrink-0 ${kindClass[sym.kind]}`} />
                   <span className={`mono text-[12px] truncate ${sym.kind === 'section' ? 'font-semibold' : ''} ${kindClass[sym.kind]}`}>
                     {sym.label}
                   </span>
-                  <span className="ml-auto mono text-[10px] text-[#6f7b77] shrink-0 group-hover:text-[var(--muted)]">
+                  <span className="ml-auto mono text-[10px] text-[var(--muted-2)] shrink-0 group-hover:text-[var(--muted)]">
                     :{sym.line}
                   </span>
                 </button>

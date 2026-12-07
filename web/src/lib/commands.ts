@@ -1,12 +1,13 @@
 import { useMothStore } from '../store/useMothStore'
+import { formatActiveEditor } from '../components/editor/MonacoMipsEditor'
 
 export type CommandId =
   | 'file.new' | 'file.open' | 'file.openFolder' | 'file.save' | 'file.saveAs' | 'file.saveAll' | 'file.closeTab'
-  | 'edit.undo' | 'edit.redo' | 'edit.find' | 'edit.replace'
+  | 'edit.undo' | 'edit.redo' | 'edit.find' | 'edit.replace' | 'edit.format'
   | 'view.toggleExplorer' | 'view.toggleTerminal' | 'view.toggleRightPanel'
   | 'view.zoomIn' | 'view.zoomOut' | 'view.resetZoom'
   | 'view.toggleWordWrap' | 'view.toggleLineNumbers' | 'view.toggleMinimap' | 'view.toggleCenteredLayout' | 'view.toggleFullscreen'
-  | 'run.assemble' | 'run.run' | 'run.runNoDebug' | 'run.stop' | 'run.restart'
+  | 'run.assemble' | 'run.run' | 'run.runNoDebug' | 'run.runToCursor' | 'run.stop' | 'run.restart'
   | 'debug.stepOver' | 'debug.stepInto' | 'debug.stepOut' | 'debug.toggleBreakpoint'
   | 'help.shortcuts'
 
@@ -64,6 +65,7 @@ export function useCommandRegistry(): CommandRegistry {
   const saveAllToDisk = useMothStore((s) => s.saveAllToDisk)
   const run = useMothStore((s) => s.run)
   const runWithoutDebugging = useMothStore((s) => s.runWithoutDebugging)
+  const runToCursor = useMothStore((s) => s.runToCursor)
   const step = useMothStore((s) => s.step)
   const stepInto = useMothStore((s) => s.stepInto)
   const stepOut = useMothStore((s) => s.stepOut)
@@ -94,6 +96,7 @@ export function useCommandRegistry(): CommandRegistry {
     { id: 'edit.redo', label: 'Redo', category: 'Edit', shortcut: 'Ctrl+Y', enabled: !!fileName, run: () => notify('Use editor redo (Ctrl+Y) inside the editor.') },
     { id: 'edit.find', label: 'Find', category: 'Edit', shortcut: 'Ctrl+F', enabled: true, run: () => { setSearchMode('find'); notify('Find opened.') } },
     { id: 'edit.replace', label: 'Replace', category: 'Edit', shortcut: 'Ctrl+H', enabled: true, run: () => { setSearchMode('replace'); notify('Replace opened.') } },
+    { id: 'edit.format', label: 'Format Document', category: 'Edit', shortcut: 'Shift+Alt+F', enabled: !!fileName, run: () => { formatActiveEditor(); notify('Formatted document.') } },
 
     { id: 'view.toggleExplorer', label: 'Toggle Explorer', category: 'View', shortcut: 'Ctrl+B', enabled: true, run: () => { toggleExplorer(); notify('Toggled explorer.') } },
     { id: 'view.toggleTerminal', label: 'Toggle Terminal', category: 'View', shortcut: 'Ctrl+`', enabled: true, run: () => { toggleTerminal(); notify('Toggled terminal.') } },
@@ -109,7 +112,8 @@ export function useCommandRegistry(): CommandRegistry {
 
     { id: 'run.assemble', label: 'Assemble', category: 'Run', shortcut: 'Ctrl+Shift+A', enabled: bridgeReady, run: () => { assembleBackend(); notify(bridgeReady ? 'Assembling with Moth backend…' : 'Assemble is available in the desktop build.') } },
     { id: 'run.run', label: 'Run / Continue', category: 'Run', shortcut: 'F5', enabled: !!fileName && status !== 'finished' && status !== 'running', run: () => { run(); notify('Run started.') } },
-    { id: 'run.runNoDebug', label: 'Run Without Debugging', category: 'Run', shortcut: 'Ctrl+F5', enabled: bridgeReady && !!fileName && status !== 'finished' && status !== 'running', run: () => { runWithoutDebugging(); notify('Running without debugging…') } },
+    { id: 'run.runNoDebug', label: 'Run Without Debugging', category: 'Run', shortcut: 'Ctrl+F5', enabled: bridgeReady && !!fileName && status !== 'finished' && status !== 'running', run: () => { runWithoutDebugging(); notify('Running without debugging...') } },
+    { id: 'run.runToCursor', label: 'Run to Cursor', category: 'Run', shortcut: 'Ctrl+F10', enabled: !!fileName && status !== 'finished' && status !== 'running', run: () => { runToCursor(); notify('Running to cursor...') } },
     { id: 'run.stop', label: 'Stop', category: 'Run', shortcut: 'Shift+F5', enabled: status === 'running' || status === 'paused', run: () => { stop(); notify('Execution paused/stopped.') } },
     { id: 'run.restart', label: 'Restart', category: 'Run', shortcut: 'Ctrl+Shift+F5', enabled: !!fileName && status !== 'running', run: () => { reset(); notify('Restarted.') } },
 

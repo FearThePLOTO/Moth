@@ -3,7 +3,7 @@ import * as monaco from 'monaco-editor'
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
 import { bridgeLint } from '../../lib/mothBridge'
 import { registerMipsLanguage, MIPS_LANGUAGE_ID } from '../../lib/mipsLanguage'
-import { defineMothTheme, MOTH_THEME } from '../../lib/mothTheme'
+import { defineMothTheme, MOTH_LIGHT_THEME, MOTH_THEME } from '../../lib/mothTheme'
 import { useMothStore } from '../../store/useMothStore'
 
 // Monaco needs a worker factory. Without it the ESM build tries to import
@@ -20,6 +20,21 @@ window.MonacoEnvironment = {
 
 let registered = false
 
+let activeEditor: monaco.editor.IStandaloneCodeEditor | null = null
+
+export function formatActiveEditor() {
+  const editor = activeEditor
+  if (!editor) return
+  const pos = editor.getPosition()
+  const sel = editor.getSelection()
+  void editor.getAction('editor.action.formatDocument')?.run().then(() => {
+    // Keep the caret where the user was; formatting can move it.
+    if (sel) editor.setSelection(sel)
+    if (pos) editor.setPosition(pos)
+    if (pos) editor.revealPositionInCenterIfOutsideViewport(pos)
+  })
+}
+
 export interface MonacoScrollInfo {
   firstLine: number
   lastLine: number
@@ -31,6 +46,7 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
   const decorationsRef = useRef<string[]>([])
   const bpDecorationsRef = useRef<string[]>([])
+  const editorTheme = useMothStore((s) => s.editorTheme)
   const code = useMothStore((s) => s.code)
   const setCode = useMothStore((s) => s.setCode)
   const currentLine = useMothStore((s) => s.currentLine)
@@ -66,7 +82,7 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
     const editor = monaco.editor.create(containerRef.current, {
       value: code,
       language: MIPS_LANGUAGE_ID,
-      theme: MOTH_THEME,
+      theme: settings.editorTheme === 'light' ? MOTH_LIGHT_THEME : MOTH_THEME,
       fontFamily: '"JetBrains Mono", ui-monospace, monospace',
       fontSize: settings.editorFontSize,
       lineHeight: Math.round(settings.editorFontSize * 1.6),
@@ -143,8 +159,18 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
     containerRef.current.addEventListener('wheel', onWheel, { passive: false })
 
     editorRef.current = editor
+    activeEditor = editor
+    // Monaco measures character widths when the editor is created, but the
+    // web fonts may still be loading at that moment (font-display: swap).
+    // The caret then advances with the fallback metrics while the glyphs
+    // render wider, so the caret drifts behind the text while typing.
+    // Remeasure as soon as the fonts are ready.
+    const remeasure = () => monaco.editor.remeasureFonts()
+    void document.fonts?.ready.then(remeasure)
+    document.fonts?.addEventListener('loadingdone', remeasure)
     reportScroll()
     return () => {
+      document.fonts?.removeEventListener('loadingdone', remeasure)
       containerRef.current?.removeEventListener('wheel', onWheel)
       scrollDisposable.dispose()
       editor.dispose()
@@ -168,6 +194,11 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
     return () => observer.disconnect()
   }, [])
 
+  // Switch the Monaco theme together with the app theme.
+  useEffect(() => {
+    monaco.editor.setTheme(editorTheme === 'light' ? MOTH_LIGHT_THEME : MOTH_THEME)
+  }, [editorTheme])
+
   // Apply display settings (zoom / wrap / line numbers / minimap)
   useEffect(() => {
     const editor = editorRef.current
@@ -187,12 +218,16 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
     })
   }, [editorFontSize, editorWordWrap, editorShowLineNumbers, editorShowMinimap])
 
-  // Sync external code resets
+  // Sync external code resets (file switch, programmatic changes). Read the
+  // latest store value instead of the render prop: with fast typing a
+  // keystroke can land between render and effect, and setValue() with the
+  // stale text would wipe the last character and leave the caret before it.
   useEffect(() => {
     const editor = editorRef.current
     if (!editor) return
-    if (editor.getValue() !== code) {
-      editor.setValue(code)
+    const latest = useMothStore.getState().code
+    if (editor.getValue() !== latest) {
+      editor.setValue(latest)
     }
   }, [code])
 

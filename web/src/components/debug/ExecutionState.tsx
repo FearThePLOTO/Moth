@@ -1,5 +1,5 @@
 import { useMothStore } from '../../store/useMothStore'
-import { formatHex } from '../../lib/demoSimulator'
+import { formatHex } from '../../lib/machineDefaults'
 
 export function ExecutionState() {
   const pc = useMothStore((s) => s.pc)
@@ -12,11 +12,11 @@ export function ExecutionState() {
     <span
       title={opts?.title}
       className={`flex items-baseline gap-1.5 rounded-md border px-2 py-1 min-w-0 ${
-        opts?.accent ? 'border-[#2d3f2c] bg-[#121a13]' : 'border-[var(--line)] bg-[#101212]'
+        opts?.accent ? 'border-[var(--green-line)] bg-[var(--green-bg)]' : 'border-[var(--line)] bg-[var(--panel-alt)]'
       } ${opts?.grow ? 'flex-1' : ''}`}
     >
       <span className="text-[9px] tracking-[0.08em] text-[var(--muted)] shrink-0">{label}</span>
-      <span className={`mono tabular-nums text-[11px] truncate ${opts?.accent ? 'text-[var(--green)]' : 'text-[#e6ebe7]'}`}>
+      <span className={`mono tabular-nums text-[11px] truncate ${opts?.accent ? 'text-[var(--green)]' : 'text-[var(--text-1)]'}`}>
         {value}
       </span>
     </span>

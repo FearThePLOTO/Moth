@@ -43,7 +43,7 @@ export function ActivityBar() {
   ]
 
   return (
-    <aside className="w-[56px] border-r border-[var(--line)] bg-[#0c0d0d] flex flex-col items-center py-3 justify-between">
+    <aside className="w-[56px] border-r border-[var(--line)] bg-[var(--bg-deep)] flex flex-col items-center py-3 justify-between">
       <div className="flex flex-col gap-2">
         {items.map(({ icon: Icon, label, active, onClick }) => (
           <button
@@ -51,13 +51,13 @@ export function ActivityBar() {
             title={label}
             onClick={onClick}
             aria-pressed={active}
-            className={`w-10 h-10 rounded-lg flex items-center justify-center border transition-colors ${active ? 'text-[#eaffea] bg-[#2f6a3a] border-[#7fd06f] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.5)]' : 'text-[#7f8a86] border-transparent hover:text-[var(--text)] hover:bg-[#141616]'}`}
+            className={`w-10 h-10 rounded-lg flex items-center justify-center border transition-colors ${active ? 'text-[var(--green-text-2)] bg-[var(--green-strong)] border-[var(--green-bright)] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.5)]' : 'text-[var(--muted-4)] border-transparent hover:text-[var(--text)] hover:bg-[var(--panel-2)]'}`}
           >
             <Icon size={18} />
           </button>
         ))}
       </div>
-      <button title="Settings" onClick={toggleSettings} className="w-10 h-10 rounded-lg flex items-center justify-center text-[#7f8a86] hover:text-[var(--text)] hover:bg-[#141616]">
+      <button title="Settings" onClick={toggleSettings} className="w-10 h-10 rounded-lg flex items-center justify-center text-[var(--muted-4)] hover:text-[var(--text)] hover:bg-[var(--panel-2)]">
         <Settings size={18} />
       </button>
     </aside>

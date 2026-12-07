@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useMothStore } from '../../store/useMothStore'
-import { formatHex } from '../../lib/demoSimulator'
+import { formatHex } from '../../lib/machineDefaults'
 import type { RegisterName, ValueFormat } from '../../types/moth'
 
 type RegItem = { name: RegisterName; meaning: string }
@@ -73,16 +73,16 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
         key={item.name}
         onClick={() => copyValue(item.name, value)}
         title={`${item.name} — ${item.meaning} · hex ${formatHex(value)} · dec ${value >>> 0} (click to copy)`}
-        className={`w-full grid grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-2 px-2 py-[5px] rounded text-left hover:bg-[#141717] ${
+        className={`w-full grid grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-2 px-2 py-[5px] rounded text-left hover:bg-[var(--hover)] ${
           changed ? 'bg-[rgba(215,196,107,0.07)] shadow-[inset_2px_0_0_var(--yellow)]' : ''
         }`}
       >
-        <span className={`mono text-[11px] ${changed ? 'text-[var(--yellow)]' : 'text-[#cfd6d1]'}`}>{item.name}</span>
+        <span className={`mono text-[11px] ${changed ? 'text-[var(--yellow)]' : 'text-[var(--text-soft)]'}`}>{item.name}</span>
         <span className="text-[10px] text-[var(--muted)] truncate">{item.meaning}</span>
         <span
           key={`${item.name}-${value}-${format}`}
           className={`mono tabular-nums text-right ${format === 'bin' ? 'text-[10px]' : 'text-[11px]'} ${
-            changed ? 'text-[#e8d78a] moth-value-flash px-0.5' : isZero ? 'text-[#6f7b77]' : 'text-[#e6ebe7]'
+            changed ? 'text-[var(--yellow-bright)] moth-value-flash px-0.5' : isZero ? 'text-[var(--muted-2)]' : 'text-[var(--text-1)]'
           }`}
         >
           {formatValue(value, format)}
@@ -97,7 +97,7 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
       <button
         onClick={() => copyValue('PC', registers.PC)}
         title="Program Counter — next instruction address (click to copy)"
-        className="mx-3 mt-3 mb-1 flex items-center justify-between gap-2 rounded-md border border-[#2d3f2c] bg-[#121a13] px-2.5 py-2 text-left hover:bg-[#162118] shrink-0"
+        className="mx-3 mt-3 mb-1 flex items-center justify-between gap-2 rounded-md border border-[var(--green-line)] bg-[var(--green-bg)] px-2.5 py-2 text-left hover:bg-[var(--green-bg-6)] shrink-0"
       >
         <span className="flex items-center gap-2 min-w-0">
           <span className={`w-2 h-2 rounded-full shrink-0 ${pcChanged ? 'bg-[var(--yellow)]' : 'bg-[var(--accent)]'}`} />
@@ -106,7 +106,7 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
         </span>
         <span
           key={`PC-${registers.PC}-${format}`}
-          className={`mono tabular-nums text-[12px] ${pcChanged ? 'text-[#e8d78a] moth-value-flash px-0.5' : 'text-[#e6ebe7]'}`}
+          className={`mono tabular-nums text-[12px] ${pcChanged ? 'text-[var(--yellow-bright)] moth-value-flash px-0.5' : 'text-[var(--text-1)]'}`}
         >
           {formatValue(registers.PC, format)}
         </span>
@@ -114,7 +114,7 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
 
       <div className="px-3 py-1 text-[10px] text-[var(--muted)] shrink-0">
         {changedNonPc ? `${changedNonPc} register${changedNonPc === 1 ? '' : 's'} changed:` : 'no changes yet'}
-        {changedNonPc > 0 && <span className="text-[#e8d78a]"> {changedRegs.filter((r) => r !== 'PC').join(' ')}</span>}
+        {changedNonPc > 0 && <span className="text-[var(--yellow-bright)]"> {changedRegs.filter((r) => r !== 'PC').join(' ')}</span>}
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2">
@@ -125,13 +125,13 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
             <div key={g.id} className="mb-1">
               <button
                 onClick={() => setCollapsed((c) => ({ ...c, [g.id]: !c[g.id] }))}
-                className="w-full flex items-center gap-1.5 px-1.5 py-1.5 rounded text-left hover:bg-[#141717]"
+                className="w-full flex items-center gap-1.5 px-1.5 py-1.5 rounded text-left hover:bg-[var(--hover)]"
                 title={isCollapsed ? `Expand ${g.label}` : `Collapse ${g.label}`}
               >
                 {isCollapsed ? <ChevronRight size={13} className="text-[var(--muted)]" /> : <ChevronDown size={13} className="text-[var(--muted)]" />}
                 <span className="text-[10px] tracking-[0.1em] text-[var(--muted)]">{g.label}</span>
                 {nonZero > 0 && (
-                  <span className="ml-auto text-[9px] mono rounded-full bg-[#1a241b] text-[var(--accent)] px-1.5 py-px">{nonZero} nonzero</span>
+                  <span className="ml-auto text-[9px] mono rounded-full bg-[var(--green-bg-5)] text-[var(--accent)] px-1.5 py-px">{nonZero} nonzero</span>
                 )}
               </button>
               {!isCollapsed && <div>{g.items.map(renderRow)}</div>}

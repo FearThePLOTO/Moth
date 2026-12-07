@@ -47,7 +47,7 @@ export function ShortcutsHelpModal() {
       aria-modal="true"
       aria-label="Keyboard shortcuts"
     >
-      <div className="w-full max-w-[640px] max-h-[82vh] flex flex-col rounded-xl border border-[var(--line)] bg-[#101212] shadow-[0_18px_60px_rgba(0,0,0,.7)] overflow-hidden">
+      <div className="w-full max-w-[640px] max-h-[82vh] flex flex-col rounded-xl border border-[var(--line)] bg-[var(--panel-alt)] shadow-[0_18px_60px_rgba(0,0,0,.7)] overflow-hidden">
         <div className="flex items-center gap-2 px-4 py-3 border-b border-[var(--line)] shrink-0">
           <Keyboard size={16} className="text-[var(--accent)]" />
           <span className="text-[13px] font-semibold text-[var(--text)]">Keyboard Shortcuts</span>
@@ -55,7 +55,7 @@ export function ShortcutsHelpModal() {
           <button
             onClick={() => setShowShortcutsHelp(false)}
             title="Close (Esc)"
-            className="ml-auto text-[var(--muted)] hover:text-[var(--text)] hover:bg-[#141717] rounded p-1"
+            className="ml-auto text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--hover)] rounded p-1"
           >
             <X size={16} />
           </button>
@@ -69,7 +69,7 @@ export function ShortcutsHelpModal() {
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder="Search shortcuts… (e.g. zoom, run, F5)"
-              className="w-full bg-[#0f1111] border border-[#2a3330] focus:border-[#3f6a45] rounded px-7 py-1.5 text-[12px] text-[var(--text)] outline-none"
+              className="w-full bg-[var(--surface-2)] border border-[var(--line-strong)] focus:border-[var(--green-line-3)] rounded px-7 py-1.5 text-[12px] text-[var(--text)] outline-none"
             />
           </div>
         </div>
@@ -85,10 +85,10 @@ export function ShortcutsHelpModal() {
                 {g.commands.map((cmd, i) => (
                   <div
                     key={cmd.id}
-                    className={`flex items-center justify-between gap-4 px-3 py-2 bg-[#0d0f0f] ${i > 0 ? 'border-t border-[#1a1d1d]' : ''} hover:bg-[#141717]`}
+                    className={`flex items-center justify-between gap-4 px-3 py-2 bg-[var(--surface)] ${i > 0 ? 'border-t border-[var(--line-soft)]' : ''} hover:bg-[var(--hover)]`}
                   >
-                    <span className={`text-[12px] ${cmd.enabled ? 'text-[#d7ddd9]' : 'text-[#6f7b77]'}`}>{cmd.label}</span>
-                    <kbd className="mono text-[11px] text-[#d7ffe0] bg-[#1a3a22] border border-[#3f6a45] rounded px-1.5 py-0.5 whitespace-nowrap">
+                    <span className={`text-[12px] ${cmd.enabled ? 'text-[var(--text-2)]' : 'text-[var(--muted-2)]'}`}>{cmd.label}</span>
+                    <kbd className="mono text-[11px] text-[var(--green-text)] bg-[var(--green-tag)] border border-[var(--green-line-3)] rounded px-1.5 py-0.5 whitespace-nowrap">
                       {cmd.shortcut}
                     </kbd>
                   </div>
@@ -102,9 +102,9 @@ export function ShortcutsHelpModal() {
               <div className="text-[10px] tracking-[0.14em] text-[var(--muted)] mb-1.5">MOUSE &amp; OTHER</div>
               <div className="rounded-lg border border-[var(--line)] overflow-hidden">
                 {extra.map((s, i) => (
-                  <div key={s.label} className={`flex items-center justify-between gap-4 px-3 py-2 bg-[#0d0f0f] ${i > 0 ? 'border-t border-[#1a1d1d]' : ''} hover:bg-[#141717]`}>
-                    <span className="text-[12px] text-[#d7ddd9]">{s.label}</span>
-                    <kbd className="mono text-[11px] text-[#d7ffe0] bg-[#1a3a22] border border-[#3f6a45] rounded px-1.5 py-0.5 whitespace-nowrap">{s.shortcut}</kbd>
+                  <div key={s.label} className={`flex items-center justify-between gap-4 px-3 py-2 bg-[var(--surface)] ${i > 0 ? 'border-t border-[var(--line-soft)]' : ''} hover:bg-[var(--hover)]`}>
+                    <span className="text-[12px] text-[var(--text-2)]">{s.label}</span>
+                    <kbd className="mono text-[11px] text-[var(--green-text)] bg-[var(--green-tag)] border border-[var(--green-line-3)] rounded px-1.5 py-0.5 whitespace-nowrap">{s.shortcut}</kbd>
                   </div>
                 ))}
               </div>
@@ -112,8 +112,8 @@ export function ShortcutsHelpModal() {
           )}
         </div>
 
-        <div className="px-4 py-2 border-t border-[var(--line)] text-[10px] text-[#6f7b77] shrink-0">
-          Shortcuts marked unavailable in menus (greyed) are reserved for the real Moth backend in Phase 2.
+        <div className="px-4 py-2 border-t border-[var(--line)] text-[10px] text-[var(--muted-2)] shrink-0">
+          Greyed-out commands are unavailable in the current context (for example, no file open or nothing to stop).
         </div>
       </div>
     </div>

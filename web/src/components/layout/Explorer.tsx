@@ -64,6 +64,7 @@ export function Explorer({ width }: { width?: number }) {
   const projectName = useMothStore((s) => s.projectName)
   const projectFiles = useMothStore((s) => s.files)
   const openedFiles = useMothStore((s) => s.openedFiles)
+  const openTabs = useMothStore((s) => s.openTabs)
   const openProjectFolder = useMothStore((s) => s.openProjectFolder)
   const [closedFolders, setClosedFolders] = useState<Set<string>>(new Set())
   const [projectOpen, setProjectOpen] = useState(true)
@@ -91,13 +92,15 @@ export function Explorer({ width }: { width?: number }) {
         (name) =>
           !name.includes('/') &&
           !existing.has(name) &&
-          (!DEMO_SEED_FILES.has(name) || openedFiles.includes(name)),
+          // A file open in a tab must always be visible in the Explorer;
+          // seeded demo files stay hidden until opened.
+          (!DEMO_SEED_FILES.has(name) || openedFiles.includes(name) || openTabs.includes(name)),
       )
       return missing.length > 0
         ? [...prev, ...missing.map((name) => ({ type: 'file', name }) as Node)]
         : prev
     })
-  }, [projectFiles, projectPath, openedFiles])
+  }, [projectFiles, projectPath, openedFiles, openTabs])
 
   useEffect(() => {
     const close = () => setMenu(null)
@@ -135,7 +138,7 @@ export function Explorer({ width }: { width?: number }) {
           Object.keys(projectFiles).filter(
             (name) =>
               !name.includes('/') &&
-              (!DEMO_SEED_FILES.has(name) || openedFiles.includes(name)),
+              (!DEMO_SEED_FILES.has(name) || openedFiles.includes(name) || openTabs.includes(name)),
           ),
         ),
       )
@@ -203,17 +206,17 @@ export function Explorer({ width }: { width?: number }) {
               onChange={(e) => setRenameValue(e.target.value)}
               onBlur={commitRename}
               onKeyDown={(e) => { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') setRenaming(null) }}
-              className="w-full bg-[#0f1111] border border-[#3a5a3a] rounded px-2 py-1 text-[12px] mono text-[var(--text)] outline-none"
+              className="w-full bg-[var(--surface-2)] border border-[var(--green-line-5)] rounded px-2 py-1 text-[12px] mono text-[var(--text)] outline-none"
             />
           </div>
         ) : (
           <button
             onClick={() => setFileName(name)}
             onDoubleClick={() => startRename(name)}
-            className={`w-[calc(100%-8px)] mx-1 flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left ${active ? 'bg-[#1a231b] text-[var(--text)]' : 'text-[#c7cfca] hover:bg-[#161919]'}`}
+            className={`w-[calc(100%-8px)] mx-1 flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left ${active ? 'bg-[var(--hover-6)] text-[var(--text)]' : 'text-[var(--text-soft-2)] hover:bg-[var(--surface-5)]'}`}
             style={{ paddingLeft: 12 + depth * 12 }}
           >
-            <Icon size={15} className={active ? 'text-[var(--accent)]' : 'text-[#8da394]'} />
+            <Icon size={15} className={active ? 'text-[var(--accent)]' : 'text-[var(--green-muted)]'} />
             <span className="mono truncate">{name.split('/').pop() ?? name}</span>
           </button>
         )}
@@ -234,25 +237,25 @@ export function Explorer({ width }: { width?: number }) {
     <aside style={{ width: width ?? 240 }} className="min-w-0 border-r border-[var(--line)] bg-[var(--panel)] flex flex-col h-full relative">
       <div className="px-4 py-2.5 text-[11px] tracking-[0.12em] text-[var(--muted)] flex items-center justify-between">
         <span>EXPLORER</span>
-        <button onClick={openProjectFolder} title="Open Project Folder (desktop)" className="p-1 rounded hover:bg-[#1b2020] hover:text-[var(--text)] text-[#8da394]">
+        <button onClick={openProjectFolder} title="Open Project Folder (desktop)" className="p-1 rounded hover:bg-[var(--hover-2)] hover:text-[var(--text)] text-[var(--green-muted)]">
           <FolderOpen size={14} />
         </button>
       </div>
 
       <div className="flex-1 min-h-0 overflow-auto" onContextMenu={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } }}>
         <div
-          className="group flex items-center justify-between px-1.5 py-1 text-[11px] font-semibold text-[var(--text)] hover:bg-[#141717]"
+          className="group flex items-center justify-between px-1.5 py-1 text-[11px] font-semibold text-[var(--text)] hover:bg-[var(--hover)]"
           onMouseEnter={() => setHoverActions(true)}
           onMouseLeave={() => setHoverActions(false)}
         >
           <button onClick={() => setProjectOpen((v) => !v)} className="flex items-center gap-1 min-w-0 flex-1 text-left">
             {projectOpen ? <ChevronDown size={14} className="shrink-0 text-[var(--muted)]" /> : <ChevronRight size={14} className="shrink-0 text-[var(--muted)]" />}
-            <span className="truncate tracking-[0.02em]">{(projectPath ? (projectName ?? 'PROJECT') : 'MOTH-PROJECT').toUpperCase()}</span>
+            <span className="truncate tracking-[0.02em]">{(projectPath ? (projectName ?? 'PROJECT') : 'MOTH WORKSPACE').toUpperCase()}</span>
           </button>
           <div className={`flex items-center gap-1 text-[var(--muted)] ${hoverActions ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
-            <button onClick={() => addFile()} title="New File" className="p-1 rounded hover:bg-[#1b2020] hover:text-[var(--text)]"><FilePlus2 size={14} /></button>
-            <button onClick={addFolder} title="New Folder" className="p-1 rounded hover:bg-[#1b2020] hover:text-[var(--text)]"><FolderPlus size={14} /></button>
-            <button onClick={refresh} title="Refresh Explorer" className="p-1 rounded hover:bg-[#1b2020] hover:text-[var(--text)]"><RefreshCw size={14} /></button>
+            <button onClick={() => addFile()} title="New File" className="p-1 rounded hover:bg-[var(--hover-2)] hover:text-[var(--text)]"><FilePlus2 size={14} /></button>
+            <button onClick={addFolder} title="New Folder" className="p-1 rounded hover:bg-[var(--hover-2)] hover:text-[var(--text)]"><FolderPlus size={14} /></button>
+            <button onClick={refresh} title="Refresh Explorer" className="p-1 rounded hover:bg-[var(--hover-2)] hover:text-[var(--text)]"><RefreshCw size={14} /></button>
           </div>
         </div>
 
@@ -266,10 +269,10 @@ export function Explorer({ width }: { width?: number }) {
                     <button
                       onClick={() => (projectPath ? toggleClosedFolder(node.name) : toggleFolder(node.name))}
                       onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, target: node.name }) }}
-                      className="w-[calc(100%-8px)] mx-1 flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left text-[#c7cfca] hover:bg-[#161919]"
+                      className="w-[calc(100%-8px)] mx-1 flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left text-[var(--text-soft-2)] hover:bg-[var(--surface-5)]"
                     >
                       {isOpen ? <ChevronDown size={14} className="text-[var(--muted)]" /> : <ChevronRight size={14} className="text-[var(--muted)]" />}
-                      {isOpen ? <FolderOpen size={15} className="text-[#8da394]" /> : <Folder size={15} className="text-[#8da394]" />}
+                      {isOpen ? <FolderOpen size={15} className="text-[var(--green-muted)]" /> : <Folder size={15} className="text-[var(--green-muted)]" />}
                       <span className="mono truncate">{node.name.split('/').pop() ?? node.name}</span>
                     </button>
                     {isOpen && (node.children || []).map((c) => renderFile(c.name, 1))}
@@ -281,7 +284,7 @@ export function Explorer({ width }: { width?: number }) {
           </div>
         )}
         {displayTree.length === 0 && (
-          <div className="px-3 py-6 text-center text-[11px] leading-5 text-[#6f7b77]">
+          <div className="px-3 py-6 text-center text-[11px] leading-5 text-[var(--muted-2)]">
             No files yet.
             <br />
             Open a file (Ctrl+O)
@@ -295,14 +298,14 @@ export function Explorer({ width }: { width?: number }) {
 
       {menu && (
         <div
-          className="fixed z-50 min-w-[170px] rounded-md border border-[var(--line)] bg-[#141717] shadow-[0_10px_30px_rgba(0,0,0,.45)] py-1 text-[12px]"
+          className="fixed z-50 min-w-[170px] rounded-md border border-[var(--line)] bg-[var(--hover)] shadow-[0_10px_30px_rgba(0,0,0,.45)] py-1 text-[12px]"
           style={{ left: menu.x, top: menu.y }}
           onClick={(e) => e.stopPropagation()}
         >
-          <button onClick={() => addFile()} className="w-full px-3 py-1.5 text-left hover:bg-[#1b2020] flex items-center gap-2"><FilePlus2 size={14} />New File</button>
-          <button onClick={addFolder} className="w-full px-3 py-1.5 text-left hover:bg-[#1b2020] flex items-center gap-2"><FolderPlus size={14} />New Folder</button>
-          {menu.target && <button onClick={() => startRename(menu.target!)} className="w-full px-3 py-1.5 text-left hover:bg-[#1b2020] flex items-center gap-2"><Pencil size={14} />Rename</button>}
-          {menu.target && <button onClick={() => deleteNode(menu.target!)} className="w-full px-3 py-1.5 text-left hover:bg-[#1b2020] text-[#e0a0a0] flex items-center gap-2"><Trash2 size={14} />Delete</button>}
+          <button onClick={() => addFile()} className="w-full px-3 py-1.5 text-left hover:bg-[var(--hover-2)] flex items-center gap-2"><FilePlus2 size={14} />New File</button>
+          <button onClick={addFolder} className="w-full px-3 py-1.5 text-left hover:bg-[var(--hover-2)] flex items-center gap-2"><FolderPlus size={14} />New Folder</button>
+          {menu.target && <button onClick={() => startRename(menu.target!)} className="w-full px-3 py-1.5 text-left hover:bg-[var(--hover-2)] flex items-center gap-2"><Pencil size={14} />Rename</button>}
+          {menu.target && <button onClick={() => deleteNode(menu.target!)} className="w-full px-3 py-1.5 text-left hover:bg-[var(--hover-2)] text-[var(--red-soft)] flex items-center gap-2"><Trash2 size={14} />Delete</button>}
         </div>
       )}
     </aside>
