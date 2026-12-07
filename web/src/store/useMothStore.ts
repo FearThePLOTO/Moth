@@ -7,7 +7,7 @@ import {
   bridgeRunWithoutDebugging, bridgeSaveFile, bridgeStepInto, bridgeStepOut, bridgeStepOver,
   bridgeStop, bridgeSubmitInput, bridgeToggleBreakpoint,
   getBridgeInstructions, initBridge, takeBridgeOutputDelta,
-  type BridgeInstruction, type BridgeSnapshot,
+  type BridgeInstruction, type BridgeSnapshot, type LintError,
 } from '../lib/mothBridge'
 
 interface MothState {
@@ -19,6 +19,8 @@ interface MothState {
   projectPath: string | null
   projectName: string | null
   machineCode: BridgeInstruction[]
+  /** Diagnostics from the real assembler for the buffer being edited. */
+  lintErrors: LintError[]
   bridgeReady: boolean
   waitingForInput: boolean
   inputService: number | null
@@ -56,6 +58,7 @@ interface MothState {
   editorShowLineNumbers: boolean
   editorShowMinimap: boolean
   editorCenteredLayout: boolean
+  editorLiveLinting: boolean
   editorFullscreen: boolean
   cursorLine: number
   cursorColumn: number
@@ -88,6 +91,8 @@ interface MothState {
   toggleLineNumbers: () => void
   toggleMinimap: () => void
   toggleCenteredLayout: () => void
+  toggleLiveLinting: () => void
+  setLintErrors: (errors: LintError[]) => void
   toggleEditorFullscreen: () => void
   setEditorFullscreen: (v: boolean) => void
   setCursorPosition: (line: number, column: number) => void
@@ -145,6 +150,7 @@ export interface EditorSettings {
   showLineNumbers: boolean
   showMinimap: boolean
   centeredLayout: boolean
+  liveLinting: boolean
 }
 
 export const defaultEditorSettings: EditorSettings = {
@@ -153,6 +159,7 @@ export const defaultEditorSettings: EditorSettings = {
   showLineNumbers: true,
   showMinimap: true,
   centeredLayout: false,
+  liveLinting: true,
 }
 
 export function clampFontSize(n: number): number {
@@ -174,6 +181,7 @@ export function loadEditorSettings(): EditorSettings {
       // Centered layout always starts off so the editor is full-bleed
       // edge-to-edge on launch; the CTR toggle still works per-session.
       centeredLayout: false,
+      liveLinting: p.liveLinting !== false,
     }
   } catch {
     return { ...defaultEditorSettings }
@@ -186,13 +194,14 @@ export function saveEditorSettings(s: EditorSettings) {
   } catch { /* storage unavailable */ }
 }
 
-function editorSettingsFromState(s: { editorFontSize: number; editorWordWrap: boolean; editorShowLineNumbers: boolean; editorShowMinimap: boolean; editorCenteredLayout: boolean }): EditorSettings {
+function editorSettingsFromState(s: { editorFontSize: number; editorWordWrap: boolean; editorShowLineNumbers: boolean; editorShowMinimap: boolean; editorCenteredLayout: boolean; editorLiveLinting: boolean }): EditorSettings {
   return {
     fontSize: s.editorFontSize,
     wordWrap: s.editorWordWrap,
     showLineNumbers: s.editorShowLineNumbers,
     showMinimap: s.editorShowMinimap,
     centeredLayout: s.editorCenteredLayout,
+    liveLinting: s.editorLiveLinting,
   }
 }
 
@@ -207,6 +216,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   projectPath: null,
   projectName: null,
   machineCode: [],
+  lintErrors: [],
   bridgeReady: false,
   waitingForInput: false,
   inputService: null,
@@ -246,6 +256,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   editorShowLineNumbers: initialEditorSettings.showLineNumbers,
   editorShowMinimap: initialEditorSettings.showMinimap,
   editorCenteredLayout: initialEditorSettings.centeredLayout,
+  editorLiveLinting: initialEditorSettings.liveLinting,
   editorFullscreen: false,
   cursorLine: 1,
   cursorColumn: 1,
@@ -333,6 +344,12 @@ export const useMothStore = create<MothState>((set, get) => ({
     saveEditorSettings({ ...editorSettingsFromState(s), centeredLayout: editorCenteredLayout })
     return { editorCenteredLayout }
   }),
+  toggleLiveLinting: () => set((s) => {
+    const editorLiveLinting = !s.editorLiveLinting
+    saveEditorSettings({ ...editorSettingsFromState(s), liveLinting: editorLiveLinting })
+    return { editorLiveLinting, lintErrors: editorLiveLinting ? s.lintErrors : [] }
+  }),
+  setLintErrors: (errors) => set({ lintErrors: errors }),
   toggleEditorFullscreen: () => set((s) => ({ editorFullscreen: !s.editorFullscreen })),
   setEditorFullscreen: (v) => set({ editorFullscreen: v }),
   setCursorPosition: (line, column) => set({ cursorLine: line, cursorColumn: column }),

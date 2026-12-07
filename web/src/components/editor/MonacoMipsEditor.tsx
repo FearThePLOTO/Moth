@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import * as monaco from 'monaco-editor'
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
+import { bridgeLint } from '../../lib/mothBridge'
 import { registerMipsLanguage, MIPS_LANGUAGE_ID } from '../../lib/mipsLanguage'
 import { defineMothTheme, MOTH_THEME } from '../../lib/mothTheme'
 import { useMothStore } from '../../store/useMothStore'
@@ -40,8 +41,13 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
   const editorWordWrap = useMothStore((s) => s.editorWordWrap)
   const editorShowLineNumbers = useMothStore((s) => s.editorShowLineNumbers)
   const editorShowMinimap = useMothStore((s) => s.editorShowMinimap)
+  const lintErrors = useMothStore((s) => s.lintErrors)
+  const setLintErrors = useMothStore((s) => s.setLintErrors)
+  const lintingEnabled = useMothStore((s) => s.editorLiveLinting)
+  const bridgeReady = useMothStore((s) => s.bridgeReady)
   const searchDecorationsRef = useRef<string[]>([])
   const scrollCallbackRef = useRef(onScrollInfo)
+  const lintSequenceRef = useRef(0)
 
   useEffect(() => {
     scrollCallbackRef.current = onScrollInfo
@@ -189,6 +195,48 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
       editor.setValue(code)
     }
   }, [code])
+
+  // Live linting: debounce keystrokes, then ask the real assembler. The
+  // sequence guard drops responses for code that has already changed.
+  useEffect(() => {
+    if (!lintingEnabled) {
+      lintSequenceRef.current += 1
+      setLintErrors([])
+      return
+    }
+    if (!bridgeReady) return
+    const sequence = ++lintSequenceRef.current
+    const timer = window.setTimeout(() => {
+      void bridgeLint(code).then((errors) => {
+        if (sequence === lintSequenceRef.current && errors) setLintErrors(errors)
+      })
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [code, lintingEnabled, bridgeReady, setLintErrors])
+
+  // Show engine diagnostics as Monaco markers (squiggles + hover message).
+  useEffect(() => {
+    const editor = editorRef.current
+    const model = editor?.getModel()
+    if (!model) return
+    const lineCount = model.getLineCount()
+    monaco.editor.setModelMarkers(
+      model,
+      'moth',
+      lintErrors.map((error) => {
+        const line = Math.min(Math.max(1, error.line), lineCount)
+        return {
+          severity: monaco.MarkerSeverity.Error,
+          message: error.message,
+          source: 'moth',
+          startLineNumber: line,
+          startColumn: 1,
+          endLineNumber: line,
+          endColumn: Math.max(2, model.getLineMaxColumn(line)),
+        }
+      }),
+    )
+  }, [lintErrors])
 
   // Highlight current debug line
   useEffect(() => {

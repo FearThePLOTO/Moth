@@ -25,6 +25,7 @@ from pathlib import Path
 from moth.asm import assemble
 from moth.debugger import DEFAULT_MAX_STEPS, Debugger
 from moth.interpreter import Interpreter
+from moth.language import lint_source
 from moth.registers import REGISTER_NAME_TO_NUMBER
 from moth.state import STACK_START, TEXT_START, State
 
@@ -331,6 +332,14 @@ class MothApi:
                     "state": self._snapshot(),
                 }
             )
+
+    def lint(self, source: str) -> str:
+        """Assemble without touching the debugger and return diagnostics.
+
+        Used by live linting in the editor: it is the same assembler the Run
+        command uses, so the squiggles always match what would happen on Run.
+        """
+        return json.dumps({"errors": lint_source(source)})
 
     def reset(self) -> str:
         with self._lock:

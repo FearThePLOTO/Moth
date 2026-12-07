@@ -39,6 +39,12 @@ export interface BridgeAssembleResult {
   state: BridgeSnapshot
 }
 
+export interface LintError {
+  line: number
+  column: number
+  message: string
+}
+
 export interface BridgeFileResult {
   cancelled?: boolean
   path?: string
@@ -64,6 +70,7 @@ export interface BridgeProjectResult {
 
 interface BridgeObject {
   assemble: (source: string, inputs: (number | string)[]) => Promise<BridgeAssembleResult | string>
+  lint: (source: string) => Promise<{ errors: LintError[] } | string>
   reset: () => Promise<BridgeSnapshot | string>
   step: () => Promise<BridgeSnapshot | string>
   stepInto: () => Promise<BridgeSnapshot | string>
@@ -82,6 +89,7 @@ interface BridgeObject {
 
 interface PywebviewApi {
   assemble: (source: string, inputs: (number | string)[]) => Promise<string>
+  lint: (source: string) => Promise<string>
   reset: () => Promise<string>
   step: () => Promise<string>
   stepInto: () => Promise<string>
@@ -124,6 +132,7 @@ function attachPywebviewBridge(): boolean {
   if (!pyApi) return false
   bridgeObject = {
     assemble: (source, inputs) => pyApi.assemble(source, inputs),
+    lint: (source) => pyApi.lint(source),
     reset: () => pyApi.reset(),
     step: () => pyApi.step(),
     stepInto: () => pyApi.stepInto(),
@@ -195,6 +204,21 @@ export async function bridgeAssemble(
   cachedInstructions = res.instructions ?? []
   resetBridgeOutputTracking()
   return res
+}
+
+/**
+ * Assemble without starting a debug session and return the engine's errors.
+ * Returns null when the desktop bridge is unavailable (browser preview).
+ */
+export async function bridgeLint(source: string): Promise<LintError[] | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  try {
+    const raw = await bridgeObject.lint(source)
+    const result = typeof raw === 'string' ? (JSON.parse(raw) as { errors?: LintError[] }) : raw
+    return Array.isArray(result.errors) ? result.errors : null
+  } catch {
+    return null
+  }
 }
 
 export async function bridgeStep(): Promise<BridgeSnapshot | null> {

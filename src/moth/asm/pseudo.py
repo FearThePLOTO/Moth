@@ -5,7 +5,8 @@ from pathlib import Path
 from moth.isa import BY_NAME
 from moth.registers import REGISTER_NAME_TO_NUMBER, REGISTER_NUMBER_TO_NAME
 
-_RULES_FILE = Path(__file__).with_name("PseudoOps.txt")
+PSEUDO_OPS_FILE = Path(__file__).with_name("PseudoOps.txt")
+_RULES_FILE = PSEUDO_OPS_FILE
 _TOKEN_RE = re.compile(
     r"'(?:\\.|[^'\\])+'|"
     r"\$[A-Za-z0-9_]+|"
@@ -193,6 +194,27 @@ def _load_rules():
 
 
 _RULES, _UNSUPPORTED_RULES = _load_rules()
+
+
+def supported_pseudo_mnemonics() -> set[str]:
+    """Mnemonics the engine can expand from the MARS pseudo-op table."""
+    return set(_RULES)
+
+
+def pseudo_form_supported(source: str) -> bool:
+    """True when the engine can expand this exact source signature.
+
+    ``PseudoOps.txt`` contains forms that need instructions the ISA does not
+    have (for example ``rol`` with three registers uses ``srlv``). Those are
+    kept in ``_UNSUPPORTED_RULES`` and must not reach the editor.
+    """
+    try:
+        tokens = _tokens(source)
+    except ValueError:
+        return False
+    if not tokens:
+        return False
+    return any(pattern == tokens for pattern, _templates in _RULES.get(tokens[0], []))
 
 
 def _register_number(token):

@@ -9,10 +9,12 @@ export function SettingsModal() {
   const editorShowLineNumbers = useMothStore((s) => s.editorShowLineNumbers)
   const editorShowMinimap = useMothStore((s) => s.editorShowMinimap)
   const editorCenteredLayout = useMothStore((s) => s.editorCenteredLayout)
+  const editorLiveLinting = useMothStore((s) => s.editorLiveLinting)
   const toggleWordWrap = useMothStore((s) => s.toggleWordWrap)
   const toggleLineNumbers = useMothStore((s) => s.toggleLineNumbers)
   const toggleMinimap = useMothStore((s) => s.toggleMinimap)
   const toggleCenteredLayout = useMothStore((s) => s.toggleCenteredLayout)
+  const toggleLiveLinting = useMothStore((s) => s.toggleLiveLinting)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -27,6 +29,7 @@ export function SettingsModal() {
     { label: 'Line Numbers', hint: 'Show the editor gutter numbers', value: editorShowLineNumbers, toggle: toggleLineNumbers },
     { label: 'Minimap', hint: 'Show the editor minimap', value: editorShowMinimap, toggle: toggleMinimap },
     { label: 'Centered Layout', hint: 'Cap the editor width at 1100px', value: editorCenteredLayout, toggle: toggleCenteredLayout },
+    { label: 'Live Linting', hint: 'Check the code with the assembler as you type', value: editorLiveLinting, toggle: toggleLiveLinting },
   ]
 
   return (
