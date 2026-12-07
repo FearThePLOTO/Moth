@@ -251,6 +251,40 @@ def test_step_waits_for_input_then_retries_syscall():
     assert retried["pc"] == 0x00400008
 
 
+def test_starts_at_main_when_declared_and_reset_keeps_entry():
+    api = MothApi()
+    source = "\n".join(
+        [
+            "        .text",
+            "helper: li $t0, 1",
+            "        jr $ra",
+            "main:   li $v0, 10",
+            "        syscall",
+        ]
+    )
+    result = json.loads(api.assemble(source))
+
+    assert result["errors"] == []
+    assert result["state"]["pc"] == 0x00400008  # main, not helper
+
+    stepped = json.loads(api.step())
+    assert stepped["pc"] == 0x0040000C
+
+    reset = json.loads(api.reset())
+    assert reset["pc"] == 0x00400008
+
+
+def test_return_from_main_to_zero_reads_as_finished():
+    api = MothApi()
+    assert json.loads(api.assemble("        .text\nmain:   jr $ra\n"))["errors"] == []
+
+    json.loads(api.step())  # jr $ra -> pc 0
+    snap = json.loads(api.step())  # no instruction at 0
+
+    assert snap["status"] == "finished"
+    assert snap["error"] is None
+
+
 def test_save_file_writes_to_disk(tmp_path):
     api = MothApi()
     target = tmp_path / "prog.asm"

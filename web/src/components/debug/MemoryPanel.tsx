@@ -23,12 +23,14 @@ function inSegment(address: number, segment: SegmentId): boolean {
 
 const pointerPriority = ['$sp', '$a0', '$a1', '$a2', '$a3', '$v0', '$v1', '$at', '$s0', '$s1', '$s2', '$s3', '$s4', '$s5', '$s6', '$s7']
 
-function wordBE(bytes: number[]): number {
-  return bytes.reduce((acc, b) => ((acc << 8) | b) >>> 0, 0)
+// MIPS memory is little-endian (matches the engine's BYTE_ORDER), so the
+// first byte is the least significant one.
+function wordLE(bytes: number[]): number {
+  return bytes.reduce((acc, b, i) => (acc | (b << (8 * i))) >>> 0, 0)
 }
 
 function formatWord(bytes: number[], format: ValueFormat): string {
-  const w = wordBE(bytes)
+  const w = wordLE(bytes)
   if (format === 'dec') return (w >>> 0).toString(10)
   if (format === 'bin') return w.toString(2).padStart(32, '0').replace(/(.{4})/g, '$1 ').trim()
   return formatHex(w)

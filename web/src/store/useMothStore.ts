@@ -673,7 +673,11 @@ async function runBridgeMode(ignoreBreakpoints: boolean) {
 
 function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step' | 'run' | 'reset') {
   const delta = takeBridgeOutputDelta(snapshot)
-  const outLines = delta ? delta.split('\n').filter((l) => l.length > 0).map((l) => `> ${l}`) : []
+  // Keep empty lines (they are real output); only the final newline that
+  // terminates the last line is dropped so it doesn't render a stray row.
+  const outLines = delta
+    ? delta.replace(/\n$/, '').split('\n').map((l) => `> ${l}`)
+    : []
   const errLines = snapshot.error ? [`Error: ${snapshot.error}`] : []
   const instructions = getBridgeInstructions()
   if (snapshot.waitingForInput) {
@@ -694,15 +698,20 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
       instructions.find((i) => i.line === snapshot.line)
     const taken = snapshot.steps || 0
     const isReset = mode === 'reset' || mode === 'assemble'
-    // Terminal trace: the backend reports one line per executed instruction.
-    // Fall back to the previous instruction for older backends without trace.
-    const trace: string[] = snapshot.trace?.length
-      ? snapshot.trace
-      : mode === 'reset'
-        ? ['State reset.']
-        : !isReset && prev.currentInstruction !== '—'
-          ? [`[0x${prev.pc.toString(16).padStart(8, '0')}] ${prev.currentInstruction}`]
-          : []
+    // Terminal trace: the backend reports one line per executed instruction
+    // (possibly none, e.g. when the program is already finished). Only fall
+    // back to the previous instruction for older backends without trace.
+    const trace: string[] =
+      snapshot.trace !== undefined
+        ? snapshot.trace
+        : mode === 'reset'
+          ? ['State reset.']
+          : !isReset && prev.currentInstruction !== '—'
+            ? [`[0x${prev.pc.toString(16).padStart(8, '0')}] ${prev.currentInstruction}`]
+            : []
+    // A click on an already-finished program executes nothing: don't count it.
+    const counted =
+      snapshot.status === 'finished' ? 0 : Math.max(taken, mode === 'step' ? 1 : 0)
     return {
       registers: nextRegs,
       pc: snapshot.pc,
@@ -717,8 +726,8 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
         : prev.memory,
       consoleLines: [...prev.consoleLines, ...trace, ...outLines, ...errLines],
       changedRegs: changed,
-      stepIndex: isReset ? 0 : prev.stepIndex + Math.max(taken, mode === 'step' ? 1 : 0),
-      cycles: isReset ? 0 : prev.cycles + Math.max(taken, mode === 'step' ? 1 : 0),
+      stepIndex: isReset ? 0 : prev.stepIndex + counted,
+      cycles: isReset ? 0 : prev.cycles + counted,
       status: bridgeRunStatus(snapshot.status),
       showTerminal: snapshot.waitingForInput ? true : prev.showTerminal,
       waitingForInput: !!snapshot.waitingForInput,

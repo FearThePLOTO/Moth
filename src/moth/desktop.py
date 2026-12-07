@@ -26,7 +26,7 @@ from moth.asm import assemble
 from moth.debugger import DEFAULT_MAX_STEPS, Debugger
 from moth.interpreter import Interpreter
 from moth.registers import REGISTER_NAME_TO_NUMBER
-from moth.state import STACK_START, State
+from moth.state import STACK_START, TEXT_START, State
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if getattr(sys, "frozen", False):
@@ -120,6 +120,7 @@ class MothApi:
 
     def __init__(self) -> None:
         self._debugger: Debugger | None = None
+        self._entry = TEXT_START
         self._lock = threading.Lock()
         self._trace: list[str] = []
         self._executed_steps = 0
@@ -179,6 +180,23 @@ class MothApi:
                 else None
             ),
         }
+
+    @staticmethod
+    def _normalize(event) -> tuple[str, str | None]:
+        """Map events to UI status.
+
+        A top-level `jr $ra` from main lands on address 0 and the engine
+        reports "No instruction"; MARS treats that as normal termination.
+        """
+        error_text = str(event.error) if event.error is not None else None
+        if (
+            event.reason == "error"
+            and event.address == 0
+            and error_text
+            and "No instruction" in error_text
+        ):
+            return "finished", None
+        return event.reason, error_text
 
     @staticmethod
     def _input_needed(dbg: Debugger, error_text: str | None) -> bool:
@@ -296,7 +314,12 @@ class MothApi:
             if errors:
                 self._debugger = None
                 return json.dumps({"errors": errors, "instructions": [], "state": self._snapshot()})
-            self._debugger = Debugger(Interpreter(program, State(), inputs=clean_inputs))
+            state = State()
+            # Like MARS/QtSPIM: start at `main` when the program declares it,
+            # otherwise at the first instruction.
+            self._entry = program.symbols.get("main", TEXT_START)
+            state.pc = self._entry
+            self._debugger = Debugger(Interpreter(program, state, inputs=clean_inputs))
             instructions = [
                 {"address": i.address, "line": i.line, "text": i.text, "word": i.word}
                 for i in program.instructions
@@ -318,6 +341,7 @@ class MothApi:
             self._waiting_for_input = False
             if self._debugger is not None:
                 self._debugger.reset()
+                self._debugger.interpreter.state.pc = self._entry
             return json.dumps(self._snapshot())
 
     def step(self) -> str:
@@ -331,7 +355,8 @@ class MothApi:
             if self._input_needed(dbg, error):
                 self._waiting_for_input = True
                 return json.dumps(self._snapshot("input", None, event.steps))
-            return json.dumps(self._snapshot(event.reason, error, event.steps))
+            reason, error = self._normalize(event)
+            return json.dumps(self._snapshot(reason, error, event.steps))
 
     # JavaScript-friendly alias: step into a jal instead of over it.
     def stepInto(self) -> str:
@@ -349,7 +374,8 @@ class MothApi:
                 if self._input_needed(dbg, error):
                     self._waiting_for_input = True
                     return json.dumps(self._snapshot("input", None, event.steps))
-                return json.dumps(self._snapshot(event.reason, error, event.steps))
+                reason, error = self._normalize(event)
+                return json.dumps(self._snapshot(reason, error, event.steps))
             return_address = dbg.call_stack[-1].return_address
             target_depth = len(dbg.call_stack) - 1
             reason = "step_out"
@@ -374,6 +400,8 @@ class MothApi:
             if self._input_needed(dbg, error_text):
                 self._waiting_for_input = True
                 return json.dumps(self._snapshot("input", None, steps))
+            if reason == "error" and error_text and "No instruction" in error_text and dbg.pc == 0:
+                reason, error_text = "finished", None
             return json.dumps(self._snapshot(reason, error_text, steps))
 
     def stepOver(self) -> str:
@@ -387,7 +415,8 @@ class MothApi:
             if self._input_needed(dbg, error):
                 self._waiting_for_input = True
                 return json.dumps(self._snapshot("input", None, event.steps))
-            return json.dumps(self._snapshot(event.reason, error, event.steps))
+            reason, error = self._normalize(event)
+            return json.dumps(self._snapshot(reason, error, event.steps))
 
     def _execute_run(self, ignore_breakpoints: bool) -> None:
         dbg = self._debugger
@@ -422,11 +451,8 @@ class MothApi:
                 self._waiting_for_input = True
                 self._last_run = {"status": "input", "steps": event.steps, "error": None}
             else:
-                self._last_run = {
-                    "status": event.reason,
-                    "steps": event.steps,
-                    "error": event_error,
-                }
+                reason, error = self._normalize(event)
+                self._last_run = {"status": reason, "steps": event.steps, "error": error}
         else:
             self._last_run = {"status": "error", "steps": self._executed_steps, "error": error_text}
 
