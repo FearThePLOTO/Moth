@@ -4,7 +4,7 @@
 
 Moth is a MIPS assembler and step debugger. It turns MIPS source into machine words and keeps the source line, address, and bit fields in one place.
 
-The assembler is complete for the lab instruction set. The interpreter and step debugger run from the command line or the optional Qt UI.
+The assembler is complete for the lab instruction set. The interpreter and step debugger run from the command line or in the desktop IDE.
 
 <br clear="left">
 
@@ -24,7 +24,7 @@ python -m pip install -e ".[dev]"
 
 On Windows, activate with `.venv\Scripts\activate`.
 
-The UI is optional and needs Qt:
+The desktop IDE is optional and needs pywebview:
 
 ```sh
 python -m pip install -e ".[ui]"
@@ -63,12 +63,6 @@ Inside the debugger:
 | `m ADDR [N]` | Print N memory words |
 | `q` | Quit |
 | `h` | Help |
-
-Start the Qt UI:
-
-```sh
-python -m moth.ui
-```
 
 Start the Moth IDE desktop app (React UI hosted in the system web view via
 pywebview, wired directly to the Python assembler/debugger — no server):
@@ -125,7 +119,7 @@ ruff check .
 ruff format --check .
 ```
 
-CI runs the tests on Ubuntu and Windows, checks the UI offscreen, and runs Ruff.
+CI runs the tests on Ubuntu and Windows, builds and lints the web UI, and runs Ruff.
 
 # Team
 
