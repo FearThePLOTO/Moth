@@ -164,20 +164,45 @@ export function bridgeAvailable(): boolean {
 }
 
 // pywebview injects its API after page load and fires `pywebviewready`.
-function waitForPywebview(timeoutMs = 5000): Promise<PywebviewApi | null> {
-  if (window.pywebview?.api) return Promise.resolve(window.pywebview.api)
-  return new Promise((resolve) => {
-    const onReady = () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('pywebviewready', onReady)
-      resolve(window.pywebview?.api ?? null)
-    }
-    const timer = window.setTimeout(() => {
-      window.removeEventListener('pywebviewready', onReady)
-      resolve(null)
-    }, timeoutMs)
-    window.addEventListener('pywebviewready', onReady)
-  })
+// Attach the bridge as soon as either is available: pywebview may serve the
+// UI over its internal http://127.0.0.1 server, so the URL scheme cannot be
+// used to detect the desktop shell.
+function attachPywebviewBridge(): boolean {
+  if (bridgeObject) return true
+  const pyApi = window.pywebview?.api
+  if (!pyApi) return false
+  bridgeObject = {
+    assemble: (source, inputs) => pyApi.assemble(source, inputs),
+    reset: () => pyApi.reset(),
+    step: () => pyApi.step(),
+    stepInto: () => pyApi.stepInto(),
+    stepOut: () => pyApi.stepOut(),
+    stepOver: () => pyApi.stepOver(),
+    run: () => pyApi.run(),
+    runWithoutDebugging: () => pyApi.runWithoutDebugging(),
+    stop: () => pyApi.stop(),
+    submitInput: (value) => pyApi.submitInput(value),
+    getState: () => pyApi.getState(),
+    toggleBreakpoint: (line) => pyApi.toggleBreakpoint(line),
+    openFile: () => pyApi.openFile(),
+    saveFile: (path, content, suggestedName) => pyApi.saveFile(path, content, suggestedName),
+    openFolder: () => pyApi.openFolder(),
+  }
+  window.mothBridge = bridgeObject
+  return true
+}
+
+/** Calls `onReady` once the desktop bridge is usable. Returns an unsubscribe. */
+export function onBridgeReady(onReady: () => void): () => void {
+  if (attachPywebviewBridge()) {
+    onReady()
+    return () => {}
+  }
+  const handler = () => {
+    if (attachPywebviewBridge()) onReady()
+  }
+  window.addEventListener('pywebviewready', handler)
+  return () => window.removeEventListener('pywebviewready', handler)
 }
 
 export function getBridgeInstructions(): BridgeInstruction[] {
@@ -201,39 +226,14 @@ export function resetBridgeOutputTracking() {
 }
 
 export async function initBridge(): Promise<boolean> {
-  if (bridgeObject) return true
+  // Preferred shell: pywebview (system WebView, no bundled Chromium).
+  // Never cache a failure: the API may be injected after the first attempt.
+  if (attachPywebviewBridge()) return true
+  // QWebChannel fallback for the experimental Qt shell.
+  if (!window.qt?.webChannelTransport) return false
   if (!channelPromise) {
     channelPromise = (async () => {
-      // Preferred shell: pywebview (system WebView, no bundled Chromium).
-      // Only wait briefly when running from file:// (desktop shell); in the
-      // browser dev server there is nothing to wait for.
-      const desktopFile = typeof location !== 'undefined' && location.protocol === 'file:'
-      const pyApi = window.pywebview?.api
-        ? window.pywebview.api
-        : desktopFile ? await waitForPywebview(3000) : null
-      if (pyApi) {
-        bridgeObject = {
-          assemble: (source, inputs) => pyApi.assemble(source, inputs),
-          reset: () => pyApi.reset(),
-          step: () => pyApi.step(),
-          stepInto: () => pyApi.stepInto(),
-          stepOut: () => pyApi.stepOut(),
-          stepOver: () => pyApi.stepOver(),
-          run: () => pyApi.run(),
-          runWithoutDebugging: () => pyApi.runWithoutDebugging(),
-          stop: () => pyApi.stop(),
-          submitInput: (value) => pyApi.submitInput(value),
-          getState: () => pyApi.getState(),
-          toggleBreakpoint: (line) => pyApi.toggleBreakpoint(line),
-          openFile: () => pyApi.openFile(),
-          saveFile: (path, content, suggestedName) => pyApi.saveFile(path, content, suggestedName),
-          openFolder: () => pyApi.openFolder(),
-        }
-        window.mothBridge = bridgeObject
-        return true
-      }
-      if (!window.qt?.webChannelTransport) return false
-      const transport = window.qt.webChannelTransport
+      const transport = window.qt!.webChannelTransport!
       const channel = new MiniChannel(transport)
       const timeout = new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error('QWebChannel init timed out')), 4000),
