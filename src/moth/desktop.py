@@ -758,6 +758,39 @@ def _gui() -> str | None:
     return "qt" if sys.platform.startswith("linux") else None
 
 
+ENGINE_SMOKE_SOURCE = """
+.text
+main:
+    li   $t0, 2
+    addi $t1, $t0, 3
+    li   $v0, 10
+    syscall
+"""
+
+
+def _engine_smoke(api: MothApi) -> tuple[bool, str]:
+    """Assemble and step a tiny program inside the running app.
+
+    ``li`` is a pseudo instruction, so this reads PseudoOps.txt and catches a
+    bundle that is missing engine data even when the window still loads.
+    """
+    try:
+        assembled = json.loads(api.assemble(ENGINE_SMOKE_SOURCE))
+    except Exception as exc:
+        return False, f"engine assemble raised {exc}"
+    if assembled.get("errors"):
+        return False, f"engine errors={assembled['errors']!r}"
+    snapshot: dict = {}
+    for _ in range(10):
+        snapshot = json.loads(api.step())
+        if snapshot.get("status") in {"finished", "halted", "error"}:
+            break
+    result = snapshot.get("registers", {}).get("$t1")
+    if snapshot.get("status") != "finished" or result != 5:
+        return False, f"engine status={snapshot.get('status')!r} $t1={result!r}"
+    return True, "engine=ok"
+
+
 def _smoke_test(index: Path, api: MothApi) -> int:
     """Open the real UI, confirm React and the bridge loaded, then exit.
 
@@ -802,6 +835,9 @@ def _smoke_test(index: Path, api: MothApi) -> int:
             except Exception as exc:
                 detail = str(exc)
             time.sleep(0.5)
+        engine_ok, engine_detail = _engine_smoke(api)
+        passed = passed and engine_ok
+        detail = f"{detail} {engine_detail}"
         print(f"SMOKE_{'OK' if passed else 'FAIL'} {detail}", flush=True)
         window.destroy()
 
