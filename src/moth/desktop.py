@@ -874,7 +874,7 @@ def main() -> int:
             js_api=api,
             width=1440,
             height=900,
-            min_size=(900, 600),
+            min_size=(1100, 700),
             background_color="#0a0a0a",
             text_select=True,
         )

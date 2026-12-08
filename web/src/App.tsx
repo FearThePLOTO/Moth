@@ -202,8 +202,8 @@ export default function App() {
   // Full Screen Editor: app chrome hidden, editor fills the frame (Esc exits)
   if (editorFullscreen) {
     return (
-      <div className="h-screen min-w-[0px] bg-[var(--bg-deep)] text-[var(--text)] p-3">
-        <div className="h-full w-full border border-[var(--green-bg-8)] rounded-xl overflow-hidden shadow-[0_18px_60px_rgba(0,0,0,.65)] bg-[var(--bg)] flex flex-col">
+      <div className="h-screen min-w-[0px] bg-[var(--bg)] text-[var(--text)] flex flex-col">
+        <div className="h-full w-full overflow-hidden bg-[var(--bg)] flex flex-col">
           <EditorPanel />
         </div>
       </div>
@@ -211,8 +211,8 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen min-w-[1100px] bg-[var(--bg-deep)] text-[var(--text)] p-3">
-      <div className="h-full w-full border border-[var(--green-bg-8)] rounded-xl overflow-hidden shadow-[0_18px_60px_rgba(0,0,0,.65)] bg-[var(--bg)] flex flex-col">
+    <div className="h-screen min-w-[1100px] bg-[var(--bg)] text-[var(--text)] flex flex-col">
+      <div className="h-full w-full overflow-hidden bg-[var(--bg)] flex flex-col">
         <MenuBar registry={commandRegistry} />
         <div className="flex-1 min-h-0 flex">
           <ActivityBar />

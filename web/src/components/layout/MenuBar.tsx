@@ -44,11 +44,8 @@ export function MenuBar({ registry }: { registry: CommandRegistry }) {
         src="./moth-icon.png"
         alt="Moth"
         draggable={false}
-        className="h-7 w-7 object-contain rounded select-none shrink-0"
+        className="h-7 w-7 mr-1 object-contain rounded select-none shrink-0"
       />
-      <span className="mr-1 text-[13px] font-semibold tracking-[0.18em] text-[var(--text)] select-none">
-        MOTH
-      </span>
       {menus.map((menu) => (
         <div key={menu.label} className="relative">
           <button
