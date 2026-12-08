@@ -3,8 +3,12 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .idea/
+.vscode/
 .venv/
 venv/
 build/
 dist/
 *.egg-info/
+node_modules/
+*.log
+.DS_Store

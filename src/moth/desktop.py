@@ -751,6 +751,13 @@ class MothApi:
         )
 
 
+def _gui() -> str | None:
+    """Skip pywebview's GTK probe on Linux: the ui extra installs Qt."""
+    if os.environ.get("PYWEBVIEW_GUI"):
+        return None
+    return "qt" if sys.platform.startswith("linux") else None
+
+
 def _smoke_test(index: Path, api: MothApi) -> int:
     """Open the real UI, confirm React and the bridge loaded, then exit.
 
@@ -798,7 +805,7 @@ def _smoke_test(index: Path, api: MothApi) -> int:
         print(f"SMOKE_{'OK' if passed else 'FAIL'} {detail}", flush=True)
         window.destroy()
 
-    webview.start(check, debug=False)
+    webview.start(check, debug=False, gui=_gui())
     return 0 if passed else 1
 
 
@@ -852,7 +859,7 @@ def main() -> int:
             text_select=True,
         )
         api._window = window
-    webview.start(debug=False)
+    webview.start(debug=False, gui=_gui())
     return 0
 
 
