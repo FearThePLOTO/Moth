@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import * as monaco from 'monaco-editor'
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
+import { isMipsFile } from '../../lib/fileTypes'
 import { bridgeLint } from '../../lib/mothBridge'
 import { registerMipsLanguage, MIPS_LANGUAGE_ID } from '../../lib/mipsLanguage'
 import { defineMothTheme, MOTH_LIGHT_THEME, MOTH_THEME } from '../../lib/mothTheme'
@@ -32,8 +33,12 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
   const decorationsRef = useRef<string[]>([])
   const bpDecorationsRef = useRef<string[]>([])
+  const breakpointHintRef = useRef<string[]>([])
+  const hintLineRef = useRef<number | null>(null)
   const editorTheme = useMothStore((s) => s.editorTheme)
   const code = useMothStore((s) => s.code)
+  const fileName = useMothStore((s) => s.fileName)
+  const isMips = isMipsFile(fileName)
   const setCode = useMothStore((s) => s.setCode)
   const currentLine = useMothStore((s) => s.currentLine)
   const breakpoints = useMothStore((s) => s.breakpoints)
@@ -68,7 +73,7 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
     const settings = useMothStore.getState()
     const editor = monaco.editor.create(container, {
       value: code,
-      language: MIPS_LANGUAGE_ID,
+      language: isMipsFile(settings.fileName) ? MIPS_LANGUAGE_ID : 'plaintext',
       theme: settings.editorTheme === 'light' ? MOTH_LIGHT_THEME : MOTH_THEME,
       fontFamily: '"JetBrains Mono", ui-monospace, monospace',
       fontSize: settings.editorFontSize,
@@ -105,15 +110,45 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
       }
     })
 
+    // VS Code-style hint: a faint red dot follows the cursor over an empty
+    // breakpoint cell. It is a decoration, not part of the breakpoint list.
+    const setBreakpointHint = (line: number | null) => {
+      if (hintLineRef.current === line) return
+      hintLineRef.current = line
+      breakpointHintRef.current = editor.deltaDecorations(
+        breakpointHintRef.current,
+        line === null ? [] : [{
+          range: new monaco.Range(line, 1, line, 1),
+          options: {
+            glyphMarginClassName: 'moth-breakpoint-hint',
+            glyphMarginHoverMessage: { value: 'Click to add a breakpoint' },
+          },
+        }],
+      )
+    }
+
     editor.onMouseDown((e) => {
-      if (e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && e.target.position) {
+      if (e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && e.target.position && isMipsFile(useMothStore.getState().fileName)) {
         useMothStore.getState().toggleBreakpoint(e.target.position.lineNumber)
+        setBreakpointHint(null)
       }
     })
 
+    editor.onMouseMove((e) => {
+      const state = useMothStore.getState()
+      if (!isMipsFile(state.fileName)) {
+        setBreakpointHint(null)
+        return
+      }
+      const line = e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN ? e.target.position?.lineNumber : null
+      setBreakpointHint(line && !state.breakpoints.includes(line) ? line : null)
+    })
+    editor.onMouseLeave(() => setBreakpointHint(null))
+
     editor.addCommand(monaco.KeyCode.F9, () => {
+      const state = useMothStore.getState()
       const pos = editor.getPosition()
-      if (pos) useMothStore.getState().toggleBreakpoint(pos.lineNumber)
+      if (pos && isMipsFile(state.fileName)) state.toggleBreakpoint(pos.lineNumber)
     })
 
     // Visible scroll position (first/last line + percent) for the overlay indicator
@@ -187,6 +222,12 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
     monaco.editor.setTheme(editorTheme === 'light' ? MOTH_LIGHT_THEME : MOTH_THEME)
   }, [editorTheme])
 
+  // Plain text for anything that is not a MIPS source.
+  useEffect(() => {
+    const model = editorRef.current?.getModel()
+    if (model) monaco.editor.setModelLanguage(model, isMips ? MIPS_LANGUAGE_ID : 'plaintext')
+  }, [isMips, fileName])
+
   // Apply display settings (zoom / wrap / line numbers / minimap)
   useEffect(() => {
     const editor = editorRef.current
@@ -222,7 +263,7 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
   // Live linting: debounce keystrokes, then ask the real assembler. The
   // sequence guard drops responses for code that has already changed.
   useEffect(() => {
-    if (!lintingEnabled) {
+    if (!lintingEnabled || !isMips) {
       lintSequenceRef.current += 1
       setLintErrors([])
       return
@@ -235,7 +276,7 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
       })
     }, 350)
     return () => window.clearTimeout(timer)
-  }, [code, lintingEnabled, bridgeReady, setLintErrors])
+  }, [code, lintingEnabled, bridgeReady, isMips, setLintErrors])
 
   // Show engine diagnostics as Monaco markers (squiggles + hover message).
   useEffect(() => {
@@ -246,7 +287,7 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
     monaco.editor.setModelMarkers(
       model,
       'moth',
-      lintErrors.map((error) => {
+      isMips ? lintErrors.map((error) => {
         const line = Math.min(Math.max(1, error.line), lineCount)
         return {
           severity: monaco.MarkerSeverity.Error,
@@ -257,9 +298,9 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
           endLineNumber: line,
           endColumn: Math.max(2, model.getLineMaxColumn(line)),
         }
-      }),
+      }) : [],
     )
-  }, [lintErrors])
+  }, [lintErrors, isMips])
 
   // Highlight current debug line
   useEffect(() => {
@@ -291,15 +332,15 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
     const editor = editorRef.current
     if (!editor) return
     bpDecorationsRef.current = editor.deltaDecorations(bpDecorationsRef.current,
-      breakpoints.map((line) => ({
+      isMips ? breakpoints.map((line) => ({
         range: new monaco.Range(line, 1, line, 1),
         options: {
           glyphMarginClassName: 'moth-breakpoint-glyph',
           glyphMarginHoverMessage: { value: 'Breakpoint' },
         },
-      }))
+      })) : []
     )
-  }, [breakpoints])
+  }, [breakpoints, isMips])
 
   // Reveal requested line (from search results / code outline)
   useEffect(() => {

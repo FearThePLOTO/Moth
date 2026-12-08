@@ -82,7 +82,9 @@ interface BridgeObject {
   stop: () => Promise<BridgeSnapshot | string>
   submitInput: (value: number | string) => Promise<BridgeSnapshot | string>
   getState?: () => Promise<BridgeSnapshot | string>
+  getSystemTheme?: () => Promise<string>
   toggleBreakpoint: (line: number) => Promise<BridgeSnapshot | string>
+  setBreakpoints?: (lines: number[]) => Promise<BridgeSnapshot | string>
   openFile: () => Promise<BridgeFileResult | string>
   saveFile: (path: string | null, content: string, suggestedName: string) => Promise<BridgeFileResult | string>
   openFolder: () => Promise<BridgeProjectResult | string>
@@ -102,7 +104,9 @@ interface PywebviewApi {
   stop: () => Promise<string>
   submitInput: (value: number | string) => Promise<string>
   getState: () => Promise<string>
+  getSystemTheme?: () => Promise<string>
   toggleBreakpoint: (line: number) => Promise<string>
+  setBreakpoints?: (lines: number[]) => Promise<string>
   openFile: () => Promise<string>
   saveFile: (path: string | null, content: string, suggestedName: string) => Promise<string>
   openFolder: () => Promise<string>
@@ -146,7 +150,9 @@ function attachPywebviewBridge(): boolean {
     stop: () => pyApi.stop(),
     submitInput: (value) => pyApi.submitInput(value),
     getState: () => pyApi.getState(),
+    getSystemTheme: () => (pyApi.getSystemTheme ? pyApi.getSystemTheme() : Promise.resolve('')),
     toggleBreakpoint: (line) => pyApi.toggleBreakpoint(line),
+    setBreakpoints: (lines) => (pyApi.setBreakpoints ? pyApi.setBreakpoints(lines) : Promise.resolve(JSON.stringify({ status: 'error', error: 'setBreakpoints unavailable' }))),
     openFile: () => pyApi.openFile(),
     saveFile: (path, content, suggestedName) => pyApi.saveFile(path, content, suggestedName),
     openFolder: () => pyApi.openFolder(),
@@ -320,4 +326,22 @@ export async function bridgeReset(): Promise<BridgeSnapshot | null> {
 export async function bridgeToggleBreakpoint(line: number): Promise<BridgeSnapshot | null> {
   if (!(await initBridge()) || !bridgeObject) return null
   return asSnapshot(await bridgeObject.toggleBreakpoint(line))
+}
+
+export async function bridgeSetBreakpoints(lines: number[]): Promise<BridgeSnapshot | null> {
+  if (!(await initBridge()) || !bridgeObject?.setBreakpoints) return null
+  return asSnapshot(await bridgeObject.setBreakpoints(lines))
+}
+
+/** OS light/dark preference from the desktop shell, or null in a browser. */
+export async function bridgeSystemTheme(): Promise<'dark' | 'light' | null> {
+  if (!(await initBridge())) return null
+  // pywebview exposes its API a moment before every method answers, so the
+  // first call can come back empty at startup.
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const theme = await bridgeObject?.getSystemTheme?.()
+    if (theme === 'light' || theme === 'dark') return theme
+    await new Promise((resolve) => setTimeout(resolve, 150))
+  }
+  return null
 }

@@ -55,6 +55,77 @@ MAX_PROJECT_FILE_BYTES = 512 * 1024
 MAX_PROJECT_DEPTH = 6
 
 
+def _system_theme() -> str:
+    """Return the OS light/dark preference. Best effort, dark on failure."""
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            ) as key:
+                return "light" if winreg.QueryValueEx(key, "AppsUseLightTheme")[0] else "dark"
+        except OSError:
+            return "dark"
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.run(
+                ["defaults", "read", "-g", "AppleInterfaceStyle"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            return "dark" if "dark" in out.stdout.lower() else "light"
+        except (OSError, subprocess.SubprocessError):
+            return "light"
+    # Linux: prefer the XDG desktop portal, then GNOME settings, then the
+    # GTK theme name. Qt WebEngine reports light on some compositors, so the
+    # web layer alone cannot be trusted.
+    queries = [
+        (
+            [
+                "gdbus",
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.portal.Desktop",
+                "--object-path",
+                "/org/freedesktop/portal/desktop",
+                "--method",
+                "org.freedesktop.portal.Settings.Read",
+                "org.freedesktop.appearance",
+                "color-scheme",
+            ],
+            (("uint32 1", "dark"), ("uint32 2", "light")),
+        ),
+        (
+            ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+            (("dark", "dark"), ("light", "light")),
+        ),
+    ]
+    for command, matches in queries:
+        try:
+            out = subprocess.run(command, capture_output=True, text=True, timeout=2)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for needle, theme in matches:
+            if needle in out.stdout:
+                return theme
+    try:
+        out = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.interface", "gtk-theme"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        if "dark" in out.stdout.lower():
+            return "dark"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "dark"
+
+
 def _scan_project_files(root: Path) -> list[dict]:
     """List supported project files under root with their text content."""
     files: list[dict] = []
@@ -487,8 +558,10 @@ class MothApi:
             if self._run_active():
                 return json.dumps(self._snapshot("running", steps=self._executed_steps))
             dbg = self._debugger
-            if dbg.halted:
-                # Restart finished programs instead of running zero steps.
+            last = self._last_run
+            if dbg.halted or (last is not None and last.get("status") == "error"):
+                # Restart finished or failed programs instead of replaying the
+                # same stop.
                 saved_breakpoints = set(dbg.breakpoints)
                 dbg.reset()
                 dbg.interpreter.state.pc = self._entry
@@ -607,6 +680,9 @@ class MothApi:
         if last is not None:
             return json.dumps(self._snapshot(last["status"], last["error"], last["steps"]))
         return json.dumps(self._snapshot())
+
+    def getSystemTheme(self) -> str:
+        return _system_theme()
 
     def stop(self) -> str:
         self._stop_requested.set()
@@ -729,7 +805,7 @@ class MothApi:
             result = self._show_dialog(
                 webview.FileDialog.OPEN,
                 allow_multiple=False,
-                file_types=("MIPS assembly (*.asm;*.mips;*.s;*.txt)", "All files (*.*)"),
+                file_types=("Source and text (*.asm;*.mips;*.s;*.txt)", "All files (*.*)"),
             )
         except Exception as exc:
             return json.dumps({"cancelled": True, "error": str(exc)})
@@ -752,7 +828,7 @@ class MothApi:
                 result = self._show_dialog(
                     webview.FileDialog.SAVE,
                     save_filename=suggested_name or "main.asm",
-                    file_types=("MIPS assembly (*.asm;*.mips;*.s;*.txt)", "All files (*.*)"),
+                    file_types=("Source and text (*.asm;*.mips;*.s;*.txt)", "All files (*.*)"),
                 )
             except Exception as exc:
                 return json.dumps({"cancelled": True, "error": str(exc)})

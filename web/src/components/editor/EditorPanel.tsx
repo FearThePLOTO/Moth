@@ -1,4 +1,5 @@
-import { X } from 'lucide-react'
+import { Play, Square, X } from 'lucide-react'
+import { isMipsFile } from '../../lib/fileTypes'
 import { MonacoMipsEditor } from './MonacoMipsEditor'
 import { useMothStore } from '../../store/useMothStore'
 
@@ -7,6 +8,11 @@ export function EditorPanel() {
   const openTabs = useMothStore((s) => s.openTabs)
   const setFileName = useMothStore((s) => s.setFileName)
   const closeTab = useMothStore((s) => s.closeTab)
+  const status = useMothStore((s) => s.status)
+  const run = useMothStore((s) => s.run)
+  const stop = useMothStore((s) => s.stop)
+  const running = status === 'running'
+  const canRun = isMipsFile(fileName) && !running
   const centeredLayout = useMothStore((s) => s.editorCenteredLayout)
   const projectPath = useMothStore((s) => s.projectPath)
   const projectName = useMothStore((s) => s.projectName)
@@ -15,7 +21,8 @@ export function EditorPanel() {
 
   return (
     <section className="min-w-0 flex-1 flex flex-col bg-[var(--bg)]">
-      <div className="h-[40px] border-b border-[var(--line)] bg-[var(--panel)] flex items-end px-2 gap-1 overflow-x-auto overflow-y-hidden">
+      <div className="h-[40px] border-b border-[var(--line)] bg-[var(--panel)] flex items-end px-2 gap-1">
+        <div className="flex items-end gap-1 min-w-0 flex-1 h-full overflow-x-auto overflow-y-hidden">
         {openTabs.map((tab) => {
           const active = tab === fileName
           return (
@@ -41,6 +48,22 @@ export function EditorPanel() {
             </div>
           )
         })}
+        </div>
+        <div className="h-full flex items-center shrink-0 pl-1 pb-[3px]">
+          <button
+            onClick={() => (running ? stop() : run())}
+            disabled={!running && !canRun}
+            title={running ? 'Stop (Shift+F5)' : 'Run (F5)'}
+            aria-label={running ? 'Stop' : 'Run'}
+            className={`w-7 h-7 rounded flex items-center justify-center transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
+              running
+                ? 'text-[var(--red-bright)] hover:bg-[var(--hover)]'
+                : 'text-[var(--muted)] hover:text-[var(--accent)] hover:bg-[var(--hover)]'
+            }`}
+          >
+            {running ? <Square size={12} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
+          </button>
+        </div>
       </div>
       <div className="px-3 py-1.5 border-b border-[var(--line)] text-[11px] text-[var(--muted)] flex items-center gap-2 bg-[var(--surface)]">
         <span>{projectPath ? (projectName ?? 'project') : 'moth workspace'}</span>

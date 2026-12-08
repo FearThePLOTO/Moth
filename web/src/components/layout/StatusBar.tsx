@@ -1,3 +1,4 @@
+import { isMipsFile } from '../../lib/fileTypes'
 import { useMothStore } from '../../store/useMothStore'
 
 export function StatusBar() {
@@ -8,6 +9,7 @@ export function StatusBar() {
   const bridgeReady = useMothStore((s) => s.bridgeReady)
   const fileName = useMothStore((s) => s.fileName)
   const requestReveal = useMothStore((s) => s.requestReveal)
+  const isMips = isMipsFile(fileName)
 
   const problemTitle =
     lintErrors.length === 0
@@ -17,7 +19,7 @@ export function StatusBar() {
   return (
     <footer className="h-[30px] border-t border-[var(--line)] bg-[var(--surface)] px-3 flex items-center justify-end text-[11px] text-[var(--muted)] gap-4 shrink-0">
       <div className="flex items-center gap-4 shrink-0">
-        {bridgeReady && (lintErrors.length > 0 || lintingEnabled) && (
+        {bridgeReady && isMips && (lintErrors.length > 0 || lintingEnabled) && (
           <button
             type="button"
             title={problemTitle}
@@ -37,7 +39,7 @@ export function StatusBar() {
           </button>
         )}
         <span className="mono">Ln {cursorLine}, Col {cursorColumn}</span>
-        <span>MIPS  ·  UTF-8  ·  Spaces: 4</span>
+        <span>{isMips ? 'MIPS' : 'Plain Text'}  ·  UTF-8  ·  Spaces: 4</span>
       </div>
     </footer>
   )

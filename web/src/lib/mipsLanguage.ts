@@ -2,14 +2,13 @@ import type * as Monaco from 'monaco-editor'
 import { instructionMnemonics, registerTokens } from './isa'
 import { registerMipsIntellisense } from './mipsIntellisense'
 
-export const MIPS_LANGUAGE_ID = 'mips'
+export const MIPS_LANGUAGE_ID = 'moth-mips'
 
 let languageRegistered = false
 
 export function registerMipsLanguage(monaco: typeof Monaco) {
-  // Monaco ships a basic `mips` language, so the id already exists. We still
-  // install our engine-driven tokenizer and providers over it (the old
-  // early-return silently skipped completion and hover).
+  // A dedicated id keeps Monaco's built-in `mips` language from loading and
+  // overriding our word pattern and tokenizer.
   if (languageRegistered) return
   languageRegistered = true
 
@@ -54,6 +53,10 @@ export function registerMipsLanguage(monaco: typeof Monaco) {
     comments: { lineComment: '#' },
     brackets: [['(', ')']],
     autoClosingPairs: [{ open: '"', close: '"' }, { open: '(', close: ')' }],
+    // Directives start with a dot, so the dot must be part of the word. The
+    // completion range then covers `.te`, not just `te`, and inserting
+    // `.text` cannot leave the typed dot behind (`..text`).
+    wordPattern: /[\w.$]+/,
   })
 
   // Completion and hover read the same generated database as the

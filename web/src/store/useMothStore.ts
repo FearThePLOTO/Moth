@@ -2,10 +2,11 @@ import { create } from 'zustand'
 import { sampleProgram } from '../data/sampleProgram'
 import { makeInitialMemory, makeInitialRegisters } from '../lib/machineDefaults'
 import type { MemoryRow, RegisterName, Registers, RunStatus } from '../types/moth'
+import { isMipsFile } from '../lib/fileTypes'
 import {
   bridgeAssemble, bridgeAvailable, bridgeGetState, bridgeOpenFile, bridgeOpenFolder, bridgeReset, bridgeRun,
-  bridgeRunToLine, bridgeRunWithoutDebugging, bridgeSaveFile, bridgeStepInto, bridgeStepOut, bridgeStepOver,
-  bridgeStop, bridgeSubmitInput, bridgeToggleBreakpoint,
+  bridgeRunToLine, bridgeRunWithoutDebugging, bridgeSaveFile, bridgeSetBreakpoints, bridgeStepInto,
+  bridgeStepOut, bridgeStepOver, bridgeStop, bridgeSubmitInput,
   getBridgeInstructions, initBridge, takeBridgeOutputDelta,
   type BridgeInstruction, type BridgeSnapshot, type LintError,
 } from '../lib/mothBridge'
@@ -46,6 +47,8 @@ interface MothState {
   terminalMaximized: boolean
   terminalTab: TerminalTab
   breakpoints: number[]
+  /** Breakpoints per file, so switching tabs does not leak them. */
+  breakpointMap: Record<string, number[]>
   showDebugSection: boolean
   showRegsMemSection: boolean
   leftView: 'explorer' | 'search'
@@ -62,6 +65,7 @@ interface MothState {
   editorShowMinimap: boolean
   editorCenteredLayout: boolean
   editorLiveLinting: boolean
+  themePreference: ThemePreference
   editorTheme: 'dark' | 'light'
   editorFullscreen: boolean
   cursorLine: number
@@ -96,7 +100,7 @@ interface MothState {
   toggleMinimap: () => void
   toggleCenteredLayout: () => void
   toggleLiveLinting: () => void
-  setEditorTheme: (theme: 'dark' | 'light') => void
+  setEditorTheme: (theme: ThemePreference) => void
   setLintErrors: (errors: LintError[]) => void
   toggleEditorFullscreen: () => void
   setEditorFullscreen: (v: boolean) => void
@@ -134,6 +138,16 @@ export const EDITOR_DEFAULT_FONT_SIZE = 15
 export const EDITOR_MIN_FONT_SIZE = 9
 export const EDITOR_MAX_FONT_SIZE = 28
 const EDITOR_SETTINGS_KEY = 'moth-editor-v1'
+export type ThemePreference = 'dark' | 'light' | 'system'
+const LIGHT_QUERY = '(prefers-color-scheme: light)'
+
+function systemTheme(): 'dark' | 'light' {
+  return window.matchMedia?.(LIGHT_QUERY).matches ? 'light' : 'dark'
+}
+
+export function resolveTheme(pref: ThemePreference): 'dark' | 'light' {
+  return pref === 'system' ? systemTheme() : pref
+}
 
 export interface EditorSettings {
   fontSize: number
@@ -142,7 +156,7 @@ export interface EditorSettings {
   showMinimap: boolean
   centeredLayout: boolean
   liveLinting: boolean
-  theme: 'dark' | 'light'
+  theme: ThemePreference
 }
 
 export const defaultEditorSettings: EditorSettings = {
@@ -152,7 +166,7 @@ export const defaultEditorSettings: EditorSettings = {
   showMinimap: true,
   centeredLayout: false,
   liveLinting: true,
-  theme: 'dark',
+  theme: 'system',
 }
 
 export function clampFontSize(n: number): number {
@@ -175,7 +189,7 @@ export function loadEditorSettings(): EditorSettings {
       // edge-to-edge on launch; the CTR toggle still works per-session.
       centeredLayout: false,
       liveLinting: p.liveLinting !== false,
-      theme: p.theme === 'light' ? 'light' : 'dark',
+      theme: p.theme === 'light' || p.theme === 'dark' ? p.theme : 'system',
     }
   } catch {
     return { ...defaultEditorSettings }
@@ -188,7 +202,7 @@ export function saveEditorSettings(s: EditorSettings) {
   } catch { /* storage unavailable */ }
 }
 
-function editorSettingsFromState(s: { editorFontSize: number; editorWordWrap: boolean; editorShowLineNumbers: boolean; editorShowMinimap: boolean; editorCenteredLayout: boolean; editorLiveLinting: boolean; editorTheme: 'dark' | 'light' }): EditorSettings {
+function editorSettingsFromState(s: { editorFontSize: number; editorWordWrap: boolean; editorShowLineNumbers: boolean; editorShowMinimap: boolean; editorCenteredLayout: boolean; editorLiveLinting: boolean; themePreference: ThemePreference }): EditorSettings {
   return {
     fontSize: s.editorFontSize,
     wordWrap: s.editorWordWrap,
@@ -196,14 +210,18 @@ function editorSettingsFromState(s: { editorFontSize: number; editorWordWrap: bo
     showMinimap: s.editorShowMinimap,
     centeredLayout: s.editorCenteredLayout,
     liveLinting: s.editorLiveLinting,
-    theme: s.editorTheme,
+    theme: s.themePreference,
   }
 }
 
 const initialEditorSettings = loadEditorSettings()
 
 const WORKSPACE_KEY = 'moth-workspace-v1'
+// Bumped when the default layout changes, so old sessions keep their files
+// but pick up the new panel visibility once.
+const LAYOUT_VERSION = 2
 interface WorkspaceState {
+  layoutVersion: number
   code: string
   fileName: string
   currentFilePath: string | null
@@ -242,13 +260,15 @@ function loadWorkspaceState(): Partial<WorkspaceState> {
     if (Array.isArray(p.openedFiles)) out.openedFiles = p.openedFiles.filter((x): x is string => typeof x === 'string')
     if (typeof p.projectPath === 'string' || p.projectPath === null) out.projectPath = p.projectPath ?? null
     if (typeof p.projectName === 'string' || p.projectName === null) out.projectName = p.projectName ?? null
-    if (typeof p.showExplorer === 'boolean') out.showExplorer = p.showExplorer
-    if (typeof p.showRightPanel === 'boolean') out.showRightPanel = p.showRightPanel
-    if (typeof p.showTerminal === 'boolean') out.showTerminal = p.showTerminal
+    if (p.layoutVersion === LAYOUT_VERSION) {
+      if (typeof p.showExplorer === 'boolean') out.showExplorer = p.showExplorer
+      if (typeof p.showRightPanel === 'boolean') out.showRightPanel = p.showRightPanel
+      if (typeof p.showTerminal === 'boolean') out.showTerminal = p.showTerminal
+      if (typeof p.showDebugSection === 'boolean') out.showDebugSection = p.showDebugSection
+      if (typeof p.showRegsMemSection === 'boolean') out.showRegsMemSection = p.showRegsMemSection
+      if (p.leftView === 'explorer' || p.leftView === 'search') out.leftView = p.leftView
+    }
     if (p.terminalTab === 'TERMINAL' || p.terminalTab === 'PROBLEMS' || p.terminalTab === 'DEBUG CONSOLE') out.terminalTab = p.terminalTab
-    if (typeof p.showDebugSection === 'boolean') out.showDebugSection = p.showDebugSection
-    if (typeof p.showRegsMemSection === 'boolean') out.showRegsMemSection = p.showRegsMemSection
-    if (p.leftView === 'explorer' || p.leftView === 'search') out.leftView = p.leftView
     return out
   } catch {
     return {}
@@ -258,6 +278,7 @@ function loadWorkspaceState(): Partial<WorkspaceState> {
 function saveWorkspaceState(s: MothState) {
   try {
     const data: WorkspaceState = {
+      layoutVersion: LAYOUT_VERSION,
       code: s.code,
       fileName: s.fileName,
       currentFilePath: s.currentFilePath,
@@ -280,6 +301,21 @@ function saveWorkspaceState(s: MothState) {
 }
 
 const initialWorkspace = loadWorkspaceState()
+
+// Breakpoints belong to the source file. Save the outgoing list, load the
+// incoming one, and drop machine output that belonged to the old file.
+function switchFileState(s: MothState, name: string) {
+  if (name === s.fileName) return {}
+  const breakpointMap = { ...s.breakpointMap, [s.fileName]: s.breakpoints }
+  return {
+    breakpointMap,
+    breakpoints: breakpointMap[name] ?? [],
+    lintErrors: [] as LintError[],
+    machineCode: [],
+    currentLine: null,
+    currentInstruction: '—',
+  }
+}
 
 export const useMothStore = create<MothState>((set, get) => ({
   code: initialWorkspace.code ?? initialFiles['main.asm'],
@@ -308,17 +344,17 @@ export const useMothStore = create<MothState>((set, get) => ({
   changedRegs: [],
   stepIndex: 0,
   cycles: 0,
-  // Startup: only the code area is visible. Explorer, terminal and both
-  // right-panel sections start hidden and are opened independently from
-  // the activity bar (or edge drags / panel toggles).
-  showExplorer: initialWorkspace.showExplorer ?? false,
-  showRightPanel: initialWorkspace.showRightPanel ?? false,
+  // Startup: Explorer and the Run/Registers/Memory panel are visible, the
+  // terminal stays closed until Run or a toggle opens it.
+  showExplorer: initialWorkspace.showExplorer ?? true,
+  showRightPanel: initialWorkspace.showRightPanel ?? true,
   showTerminal: initialWorkspace.showTerminal ?? false,
   terminalMaximized: false,
   terminalTab: initialWorkspace.terminalTab ?? 'TERMINAL',
   breakpoints: [],
-  showDebugSection: initialWorkspace.showDebugSection ?? false,
-  showRegsMemSection: initialWorkspace.showRegsMemSection ?? false,
+  breakpointMap: {},
+  showDebugSection: initialWorkspace.showDebugSection ?? true,
+  showRegsMemSection: initialWorkspace.showRegsMemSection ?? true,
   leftView: initialWorkspace.leftView ?? 'explorer',
   revealRequest: null,
   searchHighlight: null,
@@ -332,7 +368,8 @@ export const useMothStore = create<MothState>((set, get) => ({
   editorShowMinimap: initialEditorSettings.showMinimap,
   editorCenteredLayout: initialEditorSettings.centeredLayout,
   editorLiveLinting: initialEditorSettings.liveLinting,
-  editorTheme: initialEditorSettings.theme,
+  themePreference: initialEditorSettings.theme,
+  editorTheme: resolveTheme(initialEditorSettings.theme),
   editorFullscreen: false,
   cursorLine: 1,
   cursorColumn: 1,
@@ -344,7 +381,7 @@ export const useMothStore = create<MothState>((set, get) => ({
     const openTabs = s.openTabs.includes(name) ? s.openTabs : [...s.openTabs, name]
     const base = s.currentFilePath?.split(/[/\\]/).pop()
     const currentFilePath = s.filePaths[name] ?? (base === name ? s.currentFilePath : null)
-    return { fileName: name, files: { ...files, [name]: code }, code, openTabs, currentFilePath }
+    return { fileName: name, files: { ...files, [name]: code }, code, openTabs, currentFilePath, ...switchFileState(s, name) }
   }),
   setProgramInput: (value) => set({ programInput: value }),
   setPendingInput: (value) => set({ pendingInput: value }),
@@ -364,14 +401,23 @@ export const useMothStore = create<MothState>((set, get) => ({
     // Diagnostics belong to the buffer that produced them. Closing the active
     // file drops its errors too (editor markers, PROBLEMS tab, status bar);
     // otherwise the red ✕ would keep pointing at a file that is gone.
+    const breakpointMap = { ...s.breakpointMap }
+    delete breakpointMap[name]
     const diagnostics = s.fileName === name ? { lintErrors: [] as LintError[] } : {}
     if (openTabs.length === 0) {
-      return { openTabs: [], fileName: '', code: '', files, currentFilePath: null, ...diagnostics }
+      return { openTabs: [], fileName: '', code: '', files, currentFilePath: null, breakpointMap, breakpoints: [], ...diagnostics }
     }
-    if (s.fileName !== name) return { openTabs, files }
+    if (s.fileName !== name) return { openTabs, files, breakpointMap }
     const nextName = openTabs[Math.max(0, idx - 1)] ?? openTabs[0]
     const code = files[nextName] ?? ''
-    return { openTabs, fileName: nextName, files: { ...files, [nextName]: code }, code, currentFilePath: s.filePaths[nextName] ?? null, ...diagnostics }
+    return {
+      openTabs, fileName: nextName, files: { ...files, [nextName]: code }, code,
+      currentFilePath: s.filePaths[nextName] ?? null,
+      breakpoints: breakpointMap[nextName] ?? [],
+      breakpointMap,
+      machineCode: [], currentLine: null, currentInstruction: '—',
+      ...diagnostics,
+    }
   }),
   closeActiveTab: () => {
     const { fileName, closeTab } = get()
@@ -389,7 +435,7 @@ export const useMothStore = create<MothState>((set, get) => ({
       const files = { ...s.files, [s.fileName]: s.code }
       const code = files[file] ?? s.code
       const openTabs = s.openTabs.includes(file) ? s.openTabs : [...s.openTabs, file]
-      return { files: { ...files, [file]: code }, fileName: file, code, openTabs, currentFilePath: s.filePaths[file] ?? null }
+      return { files: { ...files, [file]: code }, fileName: file, code, openTabs, currentFilePath: s.filePaths[file] ?? null, ...switchFileState(s, file) }
     })(),
     revealRequest: { file, line, nonce: Date.now() },
   })),
@@ -429,15 +475,16 @@ export const useMothStore = create<MothState>((set, get) => ({
     saveEditorSettings({ ...editorSettingsFromState(s), liveLinting: editorLiveLinting })
     return { editorLiveLinting, lintErrors: editorLiveLinting ? s.lintErrors : [] }
   }),
-  setEditorTheme: (editorTheme) => set((s) => {
-    saveEditorSettings({ ...editorSettingsFromState(s), theme: editorTheme })
-    return { editorTheme }
+  setEditorTheme: (themePreference) => set((s) => {
+    saveEditorSettings({ ...editorSettingsFromState(s), theme: themePreference })
+    return { themePreference, editorTheme: resolveTheme(themePreference) }
   }),
   setLintErrors: (errors) => set({ lintErrors: errors }),
   toggleEditorFullscreen: () => set((s) => ({ editorFullscreen: !s.editorFullscreen })),
   setEditorFullscreen: (v) => set({ editorFullscreen: v }),
   setCursorPosition: (line, column) => set({ cursorLine: line, cursorColumn: column }),
   assembleBackend: () => {
+    if (!isMipsFile(get().fileName)) return
     if (!bridgeAvailable()) return
     void (async () => {
       assembledSource = null
@@ -468,7 +515,7 @@ export const useMothStore = create<MothState>((set, get) => ({
         currentFilePath: res.path ?? null,
         filePaths: res.path ? { ...s.filePaths, [name]: res.path } : s.filePaths,
         openedFiles: s.openedFiles.includes(name) ? s.openedFiles : [...s.openedFiles, name],
-        breakpoints: [],
+        ...switchFileState(s, name),
         consoleLines: [...s.consoleLines, `Opened ${name}.`],
       }))
       await ensureBridgeAssembled()
@@ -505,7 +552,7 @@ export const useMothStore = create<MothState>((set, get) => ({
       const res = await bridgeOpenFolder()
       const entries = res?.files ?? []
       if (!res || res.cancelled || entries.length === 0) {
-        const msg = res?.error ?? (!res?.cancelled ? 'No supported project files (.asm, .s, .txt, .json, .md) found in that folder.' : null)
+        const msg = res?.error ?? (!res?.cancelled ? 'No supported project files (.asm, .s, .mips, .txt, .json, .md) found in that folder.' : null)
         if (msg) {
           useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, msg] }))
         }
@@ -521,6 +568,7 @@ export const useMothStore = create<MothState>((set, get) => ({
       const active =
         entries.find((e) => e.name === 'main.asm') ??
         entries.find((e) => /\.asm$/i.test(e.name)) ??
+        entries.find((e) => /\.mips$/i.test(e.name)) ??
         entries.find((e) => /\.s$/i.test(e.name)) ??
         entries[0]
       const activeKey = active.relative || active.name
@@ -537,6 +585,11 @@ export const useMothStore = create<MothState>((set, get) => ({
         openTabs: [activeKey],
         currentFilePath: active.path,
         breakpoints: [],
+        breakpointMap: {},
+        machineCode: [],
+        currentLine: null,
+        currentInstruction: '—',
+        lintErrors: [],
         consoleLines: [...get().consoleLines, `Opened project ${res.name ?? ''} (${entries.length} files).`],
       })
       await ensureBridgeAssembled()
@@ -560,6 +613,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   },
 
   reset: () => {
+    if (!isMipsFile(get().fileName)) return
     if (bridgeAvailable()) {
       if (get().status === 'running') return
       void (async () => {
@@ -567,10 +621,8 @@ export const useMothStore = create<MothState>((set, get) => ({
           const snap = await bridgeReset()
           if (snap) {
             applyBridgeSnapshot(snap, 'reset')
-            // Engine reset clears breakpoints; restore the UI breakpoints.
-            for (const line of useMothStore.getState().breakpoints) {
-              await bridgeToggleBreakpoint(line)
-            }
+            // Engine reset clears breakpoints; restore this file's breakpoints.
+            await bridgeSetBreakpoints(useMothStore.getState().breakpoints)
           }
         }
       })()
@@ -579,6 +631,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   },
 
   step: () => {
+    if (!isMipsFile(get().fileName)) return
     if (bridgeAvailable()) {
       void (async () => {
         if (get().status === 'finished' || get().status === 'running') return
@@ -591,6 +644,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   },
 
   stepInto: () => {
+    if (!isMipsFile(get().fileName)) return
     if (!bridgeAvailable()) return
     void (async () => {
       if (get().status === 'finished' || get().status === 'running') return
@@ -601,6 +655,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   },
 
   stepOut: () => {
+    if (!isMipsFile(get().fileName)) return
     if (!bridgeAvailable()) return
     void (async () => {
       if (get().status === 'finished' || get().status === 'running') return
@@ -611,6 +666,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   },
 
   runWithoutDebugging: () => {
+    if (!isMipsFile(get().fileName)) return
     if (bridgeAvailable()) {
       if (get().status === 'running') return
       void runBridgeMode(true)
@@ -619,13 +675,14 @@ export const useMothStore = create<MothState>((set, get) => ({
   },
 
   runToCursor: () => {
+    if (!isMipsFile(get().fileName)) return
     const line = get().cursorLine
     if (!line) return
     if (bridgeAvailable()) {
       if (get().status === 'running') return
       void (async () => {
         if (!(await ensureBridgeAssembled())) return
-        useMothStore.setState((s) => ({ status: 'running', consoleLines: [...s.consoleLines, `Running to line ${line}...`] }))
+        useMothStore.setState((s) => ({ status: 'running', showTerminal: true, consoleLines: [...s.consoleLines, `Running to line ${line}...`] }))
         let snap = await bridgeRunToLine(line)
         if (!snap) return
         if (snap.status === 'running') {
@@ -644,6 +701,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   },
 
   run: () => {
+    if (!isMipsFile(get().fileName)) return
     if (bridgeAvailable()) {
       if (get().status === 'running') return
       void runBridgeMode(false)
@@ -709,17 +767,36 @@ export const useMothStore = create<MothState>((set, get) => ({
   toggleTerminalMax: () => set((s) => ({ showTerminal: true, terminalMaximized: !s.terminalMaximized })),
   setTerminalTab: (terminalTab) => set({ terminalTab }),
   toggleBreakpoint: (line) => {
-    set((s) => ({
-      breakpoints: s.breakpoints.includes(line) ? s.breakpoints.filter((l) => l !== line) : [...s.breakpoints, line].sort((a,b)=>a-b),
-      consoleLines: s.breakpoints.includes(line) ? [...s.consoleLines, `Breakpoint removed at line ${line}.`] : [...s.consoleLines, `Breakpoint added at line ${line}.`],
-    }))
-    if (bridgeAvailable() && assembledSource !== null) {
-      void bridgeToggleBreakpoint(line)
+    if (!isMipsFile(get().fileName)) return
+    set((s) => {
+      const breakpoints = s.breakpoints.includes(line)
+        ? s.breakpoints.filter((l) => l !== line)
+        : [...s.breakpoints, line].sort((a, b) => a - b)
+      return {
+        breakpoints,
+        breakpointMap: { ...s.breakpointMap, [s.fileName]: breakpoints },
+        consoleLines: s.breakpoints.includes(line)
+          ? [...s.consoleLines, `Breakpoint removed at line ${line}.`]
+          : [...s.consoleLines, `Breakpoint added at line ${line}.`],
+      }
+    })
+    if (bridgeAvailable() && assembledSource === get().code) {
+      void bridgeSetBreakpoints(useMothStore.getState().breakpoints)
     }
   },
   toggleDebugSection: () => set((s) => ({ showDebugSection: !s.showDebugSection, showRightPanel: true })),
   toggleRegsMemSection: () => set((s) => ({ showRegsMemSection: !s.showRegsMemSection, showRightPanel: true })),
 }))
+
+// Follow the OS light/dark setting live, but only while the user has not
+// picked a theme of their own.
+if (typeof window !== 'undefined' && window.matchMedia) {
+  window.matchMedia(LIGHT_QUERY).addEventListener('change', () => {
+    if (useMothStore.getState().themePreference === 'system') {
+      useMothStore.setState({ editorTheme: systemTheme() })
+    }
+  })
+}
 
 // --- Desktop bridge (pywebview to the Python engine) ---
 
@@ -756,7 +833,7 @@ function parseProgramInput(text: string): (number | string)[] {
 
 async function runBridgeMode(ignoreBreakpoints: boolean) {
   if (!(await ensureBridgeAssembled())) return
-  useMothStore.setState((s) => ({ status: 'running', consoleLines: [...s.consoleLines, 'Running...'] }))
+  useMothStore.setState((s) => ({ status: 'running', showTerminal: true, consoleLines: [...s.consoleLines, 'Running...'] }))
   let snap = ignoreBreakpoints ? await bridgeRunWithoutDebugging() : await bridgeRun()
   if (!snap) return
   if (snap.status === 'running') {
@@ -852,6 +929,7 @@ async function ensureBridgeAssembled(): Promise<boolean> {
   if (!bridgeAvailable()) return false
   if (!(await initBridge())) return false
   const state = useMothStore.getState()
+  if (!isMipsFile(state.fileName)) return false
   const source = state.code
   const inputs = parseProgramInput(state.programInput)
   const inputsKey = inputs.join('\u001f')
@@ -907,10 +985,8 @@ async function ensureBridgeAssembled(): Promise<boolean> {
     terminalTab: s.terminalTab === 'PROBLEMS' ? 'TERMINAL' : s.terminalTab,
   }))
   applyBridgeSnapshot(res.state, 'assemble')
-  // Sync any breakpoints toggled in the UI before the first assemble.
-  for (const line of useMothStore.getState().breakpoints) {
-    await bridgeToggleBreakpoint(line)
-  }
+  // One bulk call: several lines can resolve to the same address.
+  await bridgeSetBreakpoints(useMothStore.getState().breakpoints)
   return true
 }
 

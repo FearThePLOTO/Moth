@@ -159,6 +159,30 @@ def test_run_again_after_finish_restarts_and_hits_breakpoint():
     assert snap["breakpoints"] == [0x00400004]
 
 
+def test_system_theme_reports_light_or_dark():
+    assert MothApi().getSystemTheme() in {"dark", "light"}
+
+
+def test_run_after_runtime_error_restarts():
+    api = MothApi()
+    source = "        .text\nmain:\n        li $v0, 999\n        syscall\n"
+    result = json.loads(api.assemble(source))
+    assert result["errors"] == []
+
+    json.loads(api.run())
+    snap = _wait_for_run(api)
+    assert snap["status"] == "error"
+
+    # A restart lands back on the entry breakpoint instead of replaying the
+    # failing syscall.
+    json.loads(api.setBreakpoints([3]))
+    json.loads(api.run())
+    snap = _wait_for_run(api)
+    assert snap["status"] == "breakpoint"
+    assert snap["pc"] == 0x00400000
+    assert snap["steps"] == 0
+
+
 def test_step_during_run_returns_running_snapshot():
     api = MothApi()
     result = json.loads(api.assemble(".text\nmain:\nloop:\n    j loop\n"))

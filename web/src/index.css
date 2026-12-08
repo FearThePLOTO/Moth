@@ -53,7 +53,7 @@
 
 /* ---------------------------------------------------------------------
    Design tokens. Every UI color goes through these variables, so the
-   whole app can switch between the dark (default) and light themes.
+   whole app can switch between the dark and light themes.
    The light theme keeps the Moth green identity: green fills become
    soft pastels with dark-green text instead of neon on black.
    --------------------------------------------------------------------- */
@@ -246,6 +246,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .moth-current-line-margin { background: rgba(95, 174, 82, 0.18) !important; border-left: 2px solid var(--accent); }
 .moth-current-glyph { background: var(--accent); width: 8px !important; height: 8px !important; border-radius: 50%; margin-left: 5px; margin-top: 6px; }
 .moth-breakpoint-glyph { background: var(--red); width: 9px !important; height: 9px !important; border-radius: 50%; margin-left: 5px; margin-top: 6px; box-shadow: 0 0 0 2px rgba(200,107,107,0.18); }
+/* Faint dot shown while the pointer is over an empty breakpoint cell. */
+.moth-breakpoint-hint { background: var(--red); opacity: 0.32; width: 9px !important; height: 9px !important; border-radius: 50%; margin-left: 5px; margin-top: 6px; box-shadow: 0 0 0 3px rgba(200,107,107,0.12); }
 .monaco-editor .margin-view-overlays .cgmr { cursor: pointer; }
 .moth-search-hit { background: rgba(215, 196, 107, 0.28); outline: 1px solid rgba(215,196,107,0.35); border-radius: 2px; }
 

@@ -17,7 +17,7 @@ import { MemoryPanel } from './components/debug/MemoryPanel'
 import { useMothStore } from './store/useMothStore'
 import { useCommandRegistry } from './lib/commands'
 import { useKeyboardShortcuts } from './lib/useKeyboardShortcuts'
-import { onBridgeReady } from './lib/mothBridge'
+import { bridgeSystemTheme, onBridgeReady } from './lib/mothBridge'
 import type { ValueFormat } from './types/moth'
 
 type RightTab = 'registers' | 'memory'
@@ -87,9 +87,24 @@ export default function App() {
 
   // Apply the persisted theme to the whole document (CSS variables switch).
   const editorTheme = useMothStore((s) => s.editorTheme)
+  const themePreference = useMothStore((s) => s.themePreference)
+  const bridgeReady = useMothStore((s) => s.bridgeReady)
   useEffect(() => {
     document.documentElement.dataset.theme = editorTheme
   }, [editorTheme])
+
+  // Qt WebEngine can report light on a dark desktop, so ask the OS directly
+  // once the bridge is up, while the user is on the System theme.
+  useEffect(() => {
+    if (themePreference !== 'system' || !bridgeReady) return
+    let cancelled = false
+    void bridgeSystemTheme().then((theme) => {
+      if (!cancelled && theme && useMothStore.getState().themePreference === 'system') {
+        useMothStore.setState({ editorTheme: theme })
+      }
+    })
+    return () => { cancelled = true }
+  }, [themePreference, bridgeReady])
 
   const drag = useRef<{ kind: DragKind; x: number; y: number; left: number; right: number; term: number; debug: number; panelH?: number }>({
     kind: null, x: 0, y: 0, left: DEFAULT_LEFT, right: DEFAULT_RIGHT, term: DEFAULT_TERMINAL, debug: DEFAULT_DEBUG,

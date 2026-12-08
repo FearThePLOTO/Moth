@@ -1,5 +1,6 @@
 import { useMothStore } from '../store/useMothStore'
 import { formatActiveEditor } from './activeEditor'
+import { isMipsFile } from './fileTypes'
 
 export type CommandId =
   | 'file.new' | 'file.open' | 'file.openFolder' | 'file.save' | 'file.saveAs' | 'file.saveAll' | 'file.closeTab'
@@ -77,6 +78,8 @@ export function useCommandRegistry(): CommandRegistry {
   const setStatusMessage = useMothStore((s) => s.setStatusMessage)
   const toggleShortcutsHelp = useMothStore((s) => s.toggleShortcutsHelp)
 
+  const isMips = isMipsFile(fileName)
+
   const notify = (msg: string) => {
     setStatusMessage(msg)
     window.clearTimeout((notify as any)._t)
@@ -110,17 +113,17 @@ export function useCommandRegistry(): CommandRegistry {
     { id: 'view.toggleCenteredLayout', label: 'Toggle Centered Layout', category: 'View', enabled: !!fileName, run: () => { toggleCenteredLayout(); notify('Toggled centered layout.') } },
     { id: 'view.toggleFullscreen', label: 'Toggle Full Screen Editor', category: 'View', enabled: true, run: () => { toggleEditorFullscreen(); notify('Toggled full screen editor.') } },
 
-    { id: 'run.assemble', label: 'Assemble', category: 'Run', shortcut: 'Ctrl+Shift+A', enabled: bridgeReady, run: () => { assembleBackend(); notify(bridgeReady ? 'Assembling with Moth backend…' : 'Assemble is available in the desktop build.') } },
-    { id: 'run.run', label: 'Run / Continue', category: 'Run', shortcut: 'F5', enabled: !!fileName && status !== 'finished' && status !== 'running', run: () => { run(); notify('Run started.') } },
-    { id: 'run.runNoDebug', label: 'Run Without Debugging', category: 'Run', shortcut: 'Ctrl+F5', enabled: bridgeReady && !!fileName && status !== 'finished' && status !== 'running', run: () => { runWithoutDebugging(); notify('Running without debugging...') } },
-    { id: 'run.runToCursor', label: 'Run to Cursor', category: 'Run', shortcut: 'Ctrl+F10', enabled: !!fileName && status !== 'finished' && status !== 'running', run: () => { runToCursor(); notify('Running to cursor...') } },
+    { id: 'run.assemble', label: 'Assemble', category: 'Run', shortcut: 'Ctrl+Shift+A', enabled: bridgeReady && isMips, run: () => { assembleBackend(); notify(bridgeReady ? 'Assembling with Moth backend…' : 'Assemble is available in the desktop build.') } },
+    { id: 'run.run', label: 'Run / Continue', category: 'Run', shortcut: 'F5', enabled: isMips && status !== 'running', run: () => { run(); notify('Run started.') } },
+    { id: 'run.runNoDebug', label: 'Run Without Debugging', category: 'Run', shortcut: 'Ctrl+F5', enabled: bridgeReady && isMips && status !== 'running', run: () => { runWithoutDebugging(); notify('Running without debugging...') } },
+    { id: 'run.runToCursor', label: 'Run to Cursor', category: 'Run', shortcut: 'Ctrl+F10', enabled: isMips && status !== 'finished' && status !== 'running', run: () => { runToCursor(); notify('Running to cursor...') } },
     { id: 'run.stop', label: 'Stop', category: 'Run', shortcut: 'Shift+F5', enabled: status === 'running' || status === 'paused', run: () => { stop(); notify('Execution paused/stopped.') } },
-    { id: 'run.restart', label: 'Restart', category: 'Run', shortcut: 'Ctrl+Shift+F5', enabled: !!fileName && status !== 'running', run: () => { reset(); notify('Restarted.') } },
+    { id: 'run.restart', label: 'Restart', category: 'Run', shortcut: 'Ctrl+Shift+F5', enabled: isMips && status !== 'running', run: () => { reset(); notify('Restarted.') } },
 
-    { id: 'debug.stepOver', label: 'Step Over', category: 'Debug', shortcut: 'F10', enabled: !!fileName && status !== 'finished' && status !== 'running', run: () => { step(); notify('Stepped.') } },
-    { id: 'debug.stepInto', label: 'Step Into', category: 'Debug', shortcut: 'F11', enabled: bridgeReady && !!fileName && status !== 'finished' && status !== 'running', run: () => { stepInto(); notify('Stepped into.') } },
-    { id: 'debug.stepOut', label: 'Step Out', category: 'Debug', shortcut: 'Shift+F11', enabled: bridgeReady && !!fileName && status !== 'finished' && status !== 'running', run: () => { stepOut(); notify('Stepped out.') } },
-    { id: 'debug.toggleBreakpoint', label: 'Toggle Breakpoint', category: 'Debug', shortcut: 'F9', enabled: !!fileName && !!cursorLine, run: () => {
+    { id: 'debug.stepOver', label: 'Step Over', category: 'Debug', shortcut: 'F10', enabled: isMips && status !== 'finished' && status !== 'running', run: () => { step(); notify('Stepped.') } },
+    { id: 'debug.stepInto', label: 'Step Into', category: 'Debug', shortcut: 'F11', enabled: bridgeReady && isMips && status !== 'finished' && status !== 'running', run: () => { stepInto(); notify('Stepped into.') } },
+    { id: 'debug.stepOut', label: 'Step Out', category: 'Debug', shortcut: 'Shift+F11', enabled: bridgeReady && isMips && status !== 'finished' && status !== 'running', run: () => { stepOut(); notify('Stepped out.') } },
+    { id: 'debug.toggleBreakpoint', label: 'Toggle Breakpoint', category: 'Debug', shortcut: 'F9', enabled: isMips && !!cursorLine, run: () => {
       if (!cursorLine) { notify('No current line to toggle breakpoint.'); return }
       toggleBreakpoint(cursorLine); notify(`Toggled breakpoint at line ${cursorLine}.`)
     } },

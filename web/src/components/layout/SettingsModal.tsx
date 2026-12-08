@@ -15,7 +15,7 @@ export function SettingsModal() {
   const toggleMinimap = useMothStore((s) => s.toggleMinimap)
   const toggleCenteredLayout = useMothStore((s) => s.toggleCenteredLayout)
   const toggleLiveLinting = useMothStore((s) => s.toggleLiveLinting)
-  const editorTheme = useMothStore((s) => s.editorTheme)
+  const themePreference = useMothStore((s) => s.themePreference)
   const setEditorTheme = useMothStore((s) => s.setEditorTheme)
 
   useEffect(() => {
@@ -64,18 +64,18 @@ export function SettingsModal() {
                 <div className="text-[12px] text-[var(--text-2)]">Theme</div>
               </div>
               <div className="flex rounded-md border border-[var(--line)] overflow-hidden shrink-0" role="group" aria-label="Theme">
-                {(['dark', 'light'] as const).map((theme) => (
+                {(['system', 'dark', 'light'] as const).map((theme) => (
                   <button
                     key={theme}
                     onClick={() => setEditorTheme(theme)}
-                    aria-pressed={editorTheme === theme}
+                    aria-pressed={themePreference === theme}
                     className={`px-2.5 py-1 text-[11px] ${
-                      editorTheme === theme
+                      themePreference === theme
                         ? 'bg-[var(--green-strong)] text-[var(--green-text-2)] font-medium'
                         : 'text-[var(--muted)] hover:bg-[var(--hover)]'
                     }`}
                   >
-                    {theme === 'dark' ? 'Dark' : 'Light'}
+                    {theme === 'system' ? 'System' : theme === 'dark' ? 'Dark' : 'Light'}
                   </button>
                 ))}
               </div>
