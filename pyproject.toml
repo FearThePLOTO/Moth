@@ -22,7 +22,8 @@ dev = [
     "ruff>=0.6",
 ]
 ui = [
-    "pywebview>=5",
+    "pywebview[pyside6]>=5; sys_platform == 'linux'",
+    "pywebview>=5; sys_platform != 'linux'",
 ]
 
 [tool.setuptools.packages.find]

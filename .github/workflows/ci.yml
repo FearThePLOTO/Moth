@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,7 +20,7 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -30,29 +31,11 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: pyproject.toml
       - name: Install
         run: python -m pip install -e ".[dev]"
       - name: Test
         run: python -m pytest
-
-  ui:
-    name: ui (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - name: Install
-        run: python -m pip install -e ".[dev,ui]"
-      - name: Desktop smoke test
-        run: python -m pytest tests/test_desktop_api.py tests/test_desktop_fixtures.py -q
 
   lint:
     name: lint
@@ -64,6 +47,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: pyproject.toml
       - name: Install
         run: python -m pip install -e ".[dev]"
       - name: Ruff check
@@ -72,13 +56,9 @@ jobs:
         run: ruff format --check .
 
   web:
-    name: web (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web
@@ -98,3 +78,104 @@ jobs:
         run: pnpm run build
       - name: Lint
         run: pnpm run lint
+
+  desktop:
+    name: desktop (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install desktop dependencies
+        run: python -m pip install -e ".[ui]"
+      - name: Install web dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+      - name: Build web UI
+        working-directory: web
+        run: pnpm run build
+      - name: Desktop smoke test
+        timeout-minutes: 5
+        env:
+          PYWEBVIEW_GUI: qt
+          QT_QPA_PLATFORM: offscreen
+          QTWEBENGINE_CHROMIUM_FLAGS: "--no-sandbox --disable-gpu"
+        run: python -m moth.desktop --smoke-test
+
+  package:
+    name: package (windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--disable-gpu --no-sandbox"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install web dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+      - name: Build web UI
+        working-directory: web
+        run: pnpm run build
+      - name: Install desktop dependencies
+        run: python -m pip install -e ".[ui]" pyinstaller
+      - name: Source smoke test
+        timeout-minutes: 5
+        run: python -m moth.desktop --smoke-test
+      - name: Build executable
+        run: python -m PyInstaller moth.spec --noconfirm --clean
+      - name: Check packaged files
+        shell: pwsh
+        run: |
+          $required = @(
+            "dist/MothIDE/MothIDE.exe",
+            "dist/MothIDE/_internal/web/dist/index.html"
+          )
+          foreach ($path in $required) {
+            if (-not (Test-Path $path)) { throw "Missing packaged file: $path" }
+          }
+      - name: Executable smoke test
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $proc = Start-Process -FilePath "dist/MothIDE/MothIDE.exe" -ArgumentList "--smoke-test" -PassThru
+          if (-not $proc.WaitForExit(120000)) {
+            Stop-Process -Id $proc.Id -Force
+            throw "MothIDE.exe --smoke-test timed out"
+          }
+          if ($proc.ExitCode -ne 0) {
+            throw "MothIDE.exe --smoke-test failed with exit code $($proc.ExitCode)"
+          }
+      - name: Zip executable
+        shell: pwsh
+        run: Compress-Archive -Path "dist/MothIDE" -DestinationPath "dist/MothIDE-windows.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MothIDE-windows
+          path: dist/MothIDE-windows.zip
+          if-no-files-found: error
+          retention-days: 7

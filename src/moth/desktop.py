@@ -18,6 +18,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -750,6 +751,49 @@ class MothApi:
         )
 
 
+def _smoke_test(index: Path, api: MothApi) -> int:
+    """Open the real UI, confirm React and the bridge loaded, then exit.
+
+    Used by CI to prove the desktop window starts and serves the built web
+    assets, including inside the PyInstaller bundle.
+    """
+    import webview
+
+    window = webview.create_window(
+        "Moth IDE",
+        url=str(index),
+        js_api=api,
+        width=1024,
+        height=700,
+        hidden=True,
+        background_color="#0a0a0a",
+    )
+    api._window = window
+    passed = False
+
+    def check() -> None:
+        nonlocal passed
+        deadline = time.monotonic() + 30
+        detail = "timed out"
+        while time.monotonic() < deadline:
+            try:
+                title = window.evaluate_js("document.title")
+                root = window.evaluate_js("document.getElementById('root')?.children.length ?? 0")
+                bridge = window.evaluate_js("!!(window.pywebview && window.pywebview.api)")
+                detail = f"title={title!r} root={root!r} bridge={bridge!r}"
+                if title == "Moth IDE" and int(root or 0) > 0 and bridge:
+                    passed = True
+                    break
+            except Exception as exc:
+                detail = str(exc)
+            time.sleep(0.5)
+        print(f"SMOKE_{'OK' if passed else 'FAIL'} {detail}", flush=True)
+        window.destroy()
+
+    webview.start(check, debug=False)
+    return 0 if passed else 1
+
+
 def main() -> int:
     if "--moth-file-dialog" in sys.argv:
         # Frozen-build dialog subprocess entry point (see _show_dialog).
@@ -767,6 +811,11 @@ def main() -> int:
 
     index = DIST_DIR / "index.html"
     api = MothApi()
+    if "--smoke-test" in sys.argv:
+        if not index.is_file():
+            print("Moth web UI is not built; run pnpm --dir web run build", file=sys.stderr)
+            return 1
+        return _smoke_test(index, api)
     if index.is_file():
         window = webview.create_window(
             "Moth IDE",
