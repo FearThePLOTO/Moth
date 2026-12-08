@@ -1,6 +1,6 @@
 """Time repeated stores into a large data segment.
 
-Run from the repo root: .venv/bin/python benchmarks/store_cost.py
+Run from the repo root: uv run python benchmarks/store_cost.py
 """
 
 import argparse

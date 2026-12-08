@@ -12,64 +12,56 @@ The assembler is complete for the lab instruction set. The interpreter and step 
 
 # How to install
 
-**Manual setup — there is no automatic installer.**  
-You need **Python 3.11+**, **Node.js**, and **pnpm**.
+**There is no installer yet. Moth runs from source.** You need git and
+[mise](https://mise.jdx.dev). mise installs Python, Node, pnpm, and every
+dependency for you.
 
-### 1. Clone the repo
+Install mise once:
+
+```sh
+curl -fsSL https://mise.run | sh        # Linux and macOS
+```
+
+```powershell
+irm https://mise.run/powershell | iex   # Windows
+```
+
+Then:
 
 ```sh
 git clone https://github.com/FearThePLOTO/Moth.git
 cd Moth
+mise trust
+mise run setup
+mise run run
 ```
 
-### 2. Python backend (Moth engine + desktop shell)
+On Linux the desktop window also needs the Qt system libraries:
 
 ```sh
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-python -m pip install -e ".[dev]"
-python -m pip install -e ".[ui]" # optional: desktop IDE (pywebview)
+mise run setup:system
 ```
 
-### 3. Web UI (React + Monaco)
-
-```sh
-cd web
-pnpm install
-pnpm run build
-cd ..
-```
-
-### 4. Run the desktop IDE
-
-```sh
-python -m moth.desktop
-```
-
-Or, after installing the `ui` extra:
-
-```sh
-moth-desktop
-```
+See [CONTRIBUTORS.md](CONTRIBUTORS.md) for the rest of the commands.
 
 # Usage
 
 Assemble a file and see the machine word behind each instruction:
 
 ```sh
-moth asm program.asm
+uv run moth asm program.asm
 ```
 
 Run it. `--input` preloads values for read syscalls, in order:
 
 ```sh
-moth run program.asm --input 5 --input 7
+uv run moth run program.asm --input 5 --input 7
 ```
 
 Step through it:
 
 ```sh
-moth debug program.asm
+uv run moth debug program.asm
 ```
 
 Inside the debugger:
@@ -90,16 +82,6 @@ Program input for read syscalls (`$v0` = 5, 8, 12) is entered in the
 PROGRAM INPUT box in the Run & Debug panel and applied on the next
 Assemble / Run.
 
-Package it as a standalone executable (PyInstaller, onedir build):
-
-```sh
-python -m pip install pyinstaller
-pnpm --dir web build
-python -m PyInstaller moth.spec --noconfirm
-```
-
-The output folder is `dist/MothIDE/` — zip it to share and run `MothIDE.exe`.
-
 The assembler also works as a library:
 
 <details>
@@ -125,54 +107,20 @@ for ins in program.instructions:
 # Development
 
 ```sh
-python -m pytest
-ruff check .
-ruff format --check .
+mise run check   # lint, test, build the UI, and smoke the desktop app
 ```
 
-CI runs the tests on Ubuntu and Windows, builds and lints the web UI, and runs Ruff.
+CI runs the same tasks on Ubuntu and Windows, builds a Windows executable, and
+launches it before uploading the zip. See [CONTRIBUTORS.md](CONTRIBUTORS.md) for
+every task.
 
-Package it as a standalone executable (PyInstaller, onedir build):
+Build a standalone app folder for the current OS:
 
 ```sh
-python -m pip install pyinstaller
-pnpm --dir web run build
-python -m PyInstaller moth.spec --noconfirm
+mise run package
 ```
 
-The output folder is `dist/MothIDE/` — zip it to share and run `MothIDE.exe`.
-
-The assembler also works as a library:
-
-<details>
-<summary>Assembler API</summary>
-
-```python
-from moth.asm import assemble
-
-program = assemble("""
-        .text
-        li   $t0, 5
-        sw   $t0, 0($s0)
-""")
-
-for ins in program.instructions:
-    print(hex(ins.address), ins.text, f"{ins.word:#010x}")
-```
-
-`program.symbols` holds the label addresses. `program.errors` holds what went wrong.
-
-</details>
-
-# Development
-
-```sh
-python -m pytest
-ruff check .
-ruff format --check .
-```
-
-CI runs the tests on Ubuntu and Windows, builds and lints the web UI, and runs Ruff.
+The output is `dist/MothIDE/`. On Windows, zip it and run `MothIDE.exe`.
 
 # Team
 

@@ -1,6 +1,6 @@
 """Time Interpreter.step() on a loop with a large data segment.
 
-Run from the repo root: .venv/bin/python benchmarks/step_cost.py
+Run from the repo root: uv run python benchmarks/step_cost.py
 """
 
 import argparse
