@@ -36,11 +36,13 @@ mise run setup
 mise run run
 ```
 
-On Linux the desktop window also needs the Qt system libraries:
+On Debian and Ubuntu the desktop window also needs the Qt system libraries:
 
 ```sh
 mise run setup:system
 ```
+
+On other distros install the Qt WebEngine runtime with your package manager.
 
 See [CONTRIBUTORS.md](CONTRIBUTORS.md) for the rest of the commands.
 
@@ -121,41 +123,6 @@ mise run package
 ```
 
 The output is `dist/MothIDE/`. On Windows, zip it and run `MothIDE.exe`.
-
-# Team
-
-<table>
-  <tr>
-    <td align="center" width="14%">
-      <a href="https://github.com/FearThePLOTO"><img src="https://github.com/FearThePLOTO.png?size=160" width="80" height="80" alt="Abdallh Ashraf"></a><br>
-      <b>Abdallh Ashraf</b>
-    </td>
-    <td align="center" width="14%">
-      <a href="https://github.com/mohamed-magdy19"><img src="https://github.com/mohamed-magdy19.png?size=160" width="80" height="80" alt="Mohamed Hendawy"></a><br>
-      <b>Mohamed Hendawy</b>
-    </td>
-    <td align="center" width="14%">
-      <a href="https://github.com/MohamedAttia2005"><img src="https://github.com/MohamedAttia2005.png?size=160" width="80" height="80" alt="Mohamed Abdulrahman"></a><br>
-      <b>Mohamed Abdulrahman</b>
-    </td>
-    <td align="center" width="14%">
-      <a href="https://github.com/raghdaa-gad"><img src="https://github.com/raghdaa-gad.png?size=160" width="80" height="80" alt="Raghda Gad"></a><br>
-      <b>Raghda Gad</b>
-    </td>
-    <td align="center" width="14%">
-      <a href="https://github.com/Mo-Bassem"><img src="https://github.com/Mo-Bassem.png?size=160" width="80" height="80" alt="Mohamed Basem"></a><br>
-      <b>Mohamed Basem</b>
-    </td>
-    <td align="center" width="14%">
-      <a href="https://github.com/noorkandil"><img src="https://github.com/noorkandil.png?size=160" width="80" height="80" alt="Noor Mousa"></a><br>
-      <b>Noor Mousa</b>
-    </td>
-    <td align="center" width="14%">
-      <a href="https://github.com/yousef394"><img src="https://github.com/yousef394.png?size=160" width="80" height="80" alt="Yousef Ahmed"></a><br>
-      <b>Yousef Ahmed</b>
-    </td>
-  </tr>
-</table>
 
 # License
 

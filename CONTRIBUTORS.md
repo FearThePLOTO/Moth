@@ -31,7 +31,7 @@ mise run setup
 
 `mise run setup` installs the tools, the Python packages, and the web packages.
 
-Linux also needs the Qt system libraries the desktop window uses:
+The desktop window needs the Qt system libraries. On Debian and Ubuntu:
 
 ```sh
 mise run setup:system
@@ -85,5 +85,6 @@ without opening a window.
 
 ## Branches
 
-Keep one writer per area. Open a small pull request against `main`, make sure CI
-is green, and merge with a merge commit.
+Keep one writer per area. Open a small pull request against `main`, request a
+review from [@FearThePLOTO](https://github.com/FearThePLOTO), and make sure CI is
+green. He merges.
