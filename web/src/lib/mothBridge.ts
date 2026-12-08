@@ -3,7 +3,7 @@
 // The desktop shell is pywebview (moth.desktop): it injects
 // `window.pywebview.api` with the Python MothApi methods, and calls return
 // Promises. In a plain browser that object never exists, so every function
-// here returns null/false and the store falls back to the demo simulator.
+// here returns null/false; the desktop shell is required.
 
 export interface BridgeSnapshot {
   status: string

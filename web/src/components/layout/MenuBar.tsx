@@ -41,11 +41,14 @@ export function MenuBar({ registry }: { registry: CommandRegistry }) {
   return (
     <div ref={rootRef} className="h-[38px] border-b border-[var(--line)] bg-[var(--panel-alt)] pl-2 pr-1 flex items-center gap-1 text-[12px] select-none shrink-0">
       <img
-        src="/moth-banner.gif"
-        alt="MOTH"
+        src="./moth-icon.png"
+        alt="Moth"
         draggable={false}
-        className="h-7 w-auto max-w-[170px] object-contain rounded select-none shrink-0 mr-1"
+        className="h-7 w-7 object-contain rounded select-none shrink-0"
       />
+      <span className="mr-1 text-[13px] font-semibold tracking-[0.18em] text-[var(--text)] select-none">
+        MOTH
+      </span>
       {menus.map((menu) => (
         <div key={menu.label} className="relative">
           <button

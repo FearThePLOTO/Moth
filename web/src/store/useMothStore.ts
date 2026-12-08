@@ -122,19 +122,11 @@ interface MothState {
 
 const initialConsole = [
   'Moth IDE ready.',
-  'Theme: black / muted dark-green.',
   'Load a MIPS program and press Run or Step.',
 ]
 
 const initialFiles: Record<string, string> = {
   'main.asm': sampleProgram,
-  'utils.asm': `# utils.asm\n# helper routines (demo)\n\nprint_int:\n    li $v0, 1\n    syscall\n    jr $ra\n`,
-  'moth.config.json': `{
-  "name": "moth-project",
-  "entry": "main.asm",
-  "theme": "black-green"
-}
-`,
 }
 
 // --- Editor display settings (persisted separately from app layout) ---
@@ -729,7 +721,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   toggleRegsMemSection: () => set((s) => ({ showRegsMemSection: !s.showRegsMemSection, showRightPanel: true })),
 }))
 
-// --- Desktop bridge (pywebview to the Python engine; browser uses demo) ---
+// --- Desktop bridge (pywebview to the Python engine) ---
 
 const REGISTER_KEYS: RegisterName[] = [
   '$zero', '$at', '$v0', '$v1', '$a0', '$a1', '$a2', '$a3',

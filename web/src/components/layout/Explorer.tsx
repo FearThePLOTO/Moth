@@ -5,10 +5,8 @@ import { CodeOutline } from '../editor/CodeOutline'
 
 type Node = { type: 'file' | 'folder'; name: string; children?: Node[]; open?: boolean }
 
-// Explorer starts empty: the seeded demo files stay hidden until opened
-// from disk, so a fresh launch shows no files at all.
+// Explorer starts empty; files in the store are added as they appear.
 const initialTree: Node[] = []
-const DEMO_SEED_FILES = new Set(['main.asm', 'utils.asm', 'moth.config.json'])
 
 function iconFor(name: string) {
   if (name.endsWith('.json')) return FileJson
@@ -63,8 +61,6 @@ export function Explorer({ width }: { width?: number }) {
   const projectPath = useMothStore((s) => s.projectPath)
   const projectName = useMothStore((s) => s.projectName)
   const projectFiles = useMothStore((s) => s.files)
-  const openedFiles = useMothStore((s) => s.openedFiles)
-  const openTabs = useMothStore((s) => s.openTabs)
   const openProjectFolder = useMothStore((s) => s.openProjectFolder)
   const [closedFolders, setClosedFolders] = useState<Set<string>>(new Set())
   const [projectOpen, setProjectOpen] = useState(true)
@@ -75,8 +71,7 @@ export function Explorer({ width }: { width?: number }) {
   const [renameValue, setRenameValue] = useState('')
 
   // Keep the tree in sync with the store's file map: a file opened from
-  // disk (Open File) must show up in Explorer. The seeded demo files stay
-  // hidden unless explicitly opened from disk, so Explorer starts empty.
+  // disk (Open File) must show up in Explorer.
   useEffect(() => {
     if (projectPath) return
     setTree((prev) => {
@@ -89,18 +84,13 @@ export function Explorer({ width }: { width?: number }) {
       }
       collect(prev)
       const missing = Object.keys(projectFiles).filter(
-        (name) =>
-          !name.includes('/') &&
-          !existing.has(name) &&
-          // A file open in a tab must always be visible in the Explorer;
-          // seeded demo files stay hidden until opened.
-          (!DEMO_SEED_FILES.has(name) || openedFiles.includes(name) || openTabs.includes(name)),
+        (name) => !name.includes('/') && !existing.has(name),
       )
       return missing.length > 0
         ? [...prev, ...missing.map((name) => ({ type: 'file', name }) as Node)]
         : prev
     })
-  }, [projectFiles, projectPath, openedFiles, openTabs])
+  }, [projectFiles, projectPath])
 
   useEffect(() => {
     const close = () => setMenu(null)
@@ -135,11 +125,7 @@ export function Explorer({ width }: { width?: number }) {
     if (!projectPath) {
       setTree(
         buildTree(
-          Object.keys(projectFiles).filter(
-            (name) =>
-              !name.includes('/') &&
-              (!DEMO_SEED_FILES.has(name) || openedFiles.includes(name) || openTabs.includes(name)),
-          ),
+          Object.keys(projectFiles).filter((name) => !name.includes('/')),
         ),
       )
     }
