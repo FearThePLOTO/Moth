@@ -102,6 +102,63 @@ def test_run_to_line_ignores_non_integer_lines():
         assert snap["pc"] == 0x00400000
 
 
+def test_run_to_line_on_label_line_stops_at_next_instruction():
+    api = _assembled_api()
+
+    started = json.loads(api.runToLine(3))
+    assert started["status"] == "running"
+
+    snap = _wait_for_run(api)
+
+    assert snap["status"] == "paused"
+    assert snap["error"] is None
+    assert snap["pc"] == 0x00400000
+    assert snap["line"] == 4
+    assert snap["registers"]["$v0"] == 0
+
+
+def test_run_to_line_past_last_instruction_returns_error():
+    api = _assembled_api()
+
+    snap = json.loads(api.runToLine(99))
+
+    assert snap["status"] == "error"
+    assert "99" in snap["error"]
+    assert snap["pc"] == 0x00400000
+
+
+def test_set_breakpoints_dedupes_lines_to_one_address():
+    api = _assembled_api()
+
+    snap = json.loads(api.setBreakpoints([3, 4]))
+    assert snap["breakpoints"] == [0x00400000]
+
+    snap = json.loads(api.setBreakpoints([5]))
+    assert snap["breakpoints"] == [0x00400004]
+
+    snap = json.loads(api.setBreakpoints([]))
+    assert snap["breakpoints"] == []
+
+
+def test_run_again_after_finish_restarts_and_hits_breakpoint():
+    api = _assembled_api()
+
+    json.loads(api.run())
+    snap = _wait_for_run(api)
+    assert snap["status"] == "finished"
+
+    json.loads(api.toggleBreakpoint(5))
+    started = json.loads(api.run())
+    assert started["status"] == "running"
+
+    snap = _wait_for_run(api)
+    assert snap["status"] == "breakpoint"
+    assert snap["steps"] == 1
+    assert snap["pc"] == 0x00400004
+    assert snap["registers"]["$v0"] == 4
+    assert snap["breakpoints"] == [0x00400004]
+
+
 def test_step_during_run_returns_running_snapshot():
     api = MothApi()
     result = json.loads(api.assemble(".text\nmain:\nloop:\n    j loop\n"))

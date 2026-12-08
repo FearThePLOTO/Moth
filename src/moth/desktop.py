@@ -486,6 +486,14 @@ class MothApi:
                 return json.dumps(self._snapshot())
             if self._run_active():
                 return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            dbg = self._debugger
+            if dbg.halted:
+                # Restart finished programs instead of running zero steps.
+                saved_breakpoints = set(dbg.breakpoints)
+                dbg.reset()
+                dbg.interpreter.state.pc = self._entry
+                dbg.breakpoints.update(saved_breakpoints)
+                self._waiting_for_input = False
             self._stop_requested.clear()
             self._last_run = None
             self._trace = []
@@ -516,13 +524,17 @@ class MothApi:
                 return json.dumps(self._snapshot("running", steps=self._executed_steps))
             if isinstance(line, bool) or not isinstance(line, int) or line < 1:
                 return json.dumps(self._snapshot())
+            try:
+                target_pc = dbg.address_for_line(line)
+            except ValueError as exc:
+                return json.dumps(self._snapshot("error", str(exc)))
             self._stop_requested.clear()
             self._last_run = None
             self._trace = []
             self._executed_steps = 0
             thread = threading.Thread(
                 target=self._execute_run_to_line,
-                args=(line,),
+                args=(target_pc,),
                 daemon=True,
                 name="moth-run-to-line",
             )
@@ -530,7 +542,7 @@ class MothApi:
             thread.start()
         return json.dumps(self._snapshot("running"))
 
-    def _execute_run_to_line(self, target_line: int) -> None:
+    def _execute_run_to_line(self, target_pc: int) -> None:
         dbg = self._debugger
         if dbg is None:
             return
@@ -544,9 +556,11 @@ class MothApi:
                 while steps < DEFAULT_MAX_STEPS:
                     if self._stop_requested.is_set():
                         raise _RunStopped
-                    # Stop when we're already on the requested source line.
-                    current = dbg.current_line
-                    if steps > 0 and current == target_line:
+                    # Stop when we're already at the requested address. A
+                    # label/blank/directive request resolves to the address
+                    # of the next instruction, whose line differs from the
+                    # requested line, so compare PCs, not lines.
+                    if dbg.pc == target_pc:
                         final_status, final_error = "paused", None
                         break
                     event = dbg.step()
@@ -565,7 +579,7 @@ class MothApi:
                     if dbg.pc in dbg.breakpoints:
                         final_status, final_error = "breakpoint", None
                         break
-                    if dbg.current_line == target_line:
+                    if dbg.pc == target_pc:
                         final_status, final_error = "paused", None
                         break
                 else:
@@ -636,6 +650,28 @@ class MothApi:
                         dbg.clear_breakpoint(address)
                     else:
                         dbg.set_breakpoint(address)
+            return json.dumps(self._snapshot())
+
+    def setBreakpoints(self, lines) -> str:
+        """Replace all breakpoints with the ones for `lines` (deduped by address)."""
+        with self._lock:
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            dbg = self._debugger
+            if dbg is None or not isinstance(lines, (list, tuple)):
+                return json.dumps(self._snapshot())
+            self._trace = []
+            dbg.breakpoints.clear()
+            addresses: set[int] = set()
+            for line in lines:
+                if isinstance(line, bool) or not isinstance(line, int) or line < 1:
+                    continue
+                try:
+                    addresses.add(dbg.address_for_line(line))
+                except ValueError:
+                    continue
+            for address in addresses:
+                dbg.set_breakpoint(address)
             return json.dumps(self._snapshot())
 
     # -- real files on disk (native dialogs on the desktop) --------------
