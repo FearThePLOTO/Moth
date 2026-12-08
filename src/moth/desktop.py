@@ -766,13 +766,16 @@ def _smoke_test(index: Path, api: MothApi) -> int:
         width=1024,
         height=700,
         hidden=True,
+        http_port=0,
         background_color="#0a0a0a",
     )
     api._window = window
     passed = False
+    reloaded = False
+    started = time.monotonic()
 
     def check() -> None:
-        nonlocal passed
+        nonlocal passed, reloaded
         deadline = time.monotonic() + 30
         detail = "timed out"
         while time.monotonic() < deadline:
@@ -784,6 +787,11 @@ def _smoke_test(index: Path, api: MothApi) -> int:
                 if title == "Moth IDE" and int(root or 0) > 0 and bridge:
                     passed = True
                     break
+                if not reloaded and time.monotonic() - started > 3:
+                    # The local HTTP server can still be binding when the first
+                    # load fires on a slow runner. Reload once it is definitely up.
+                    window.load_url(str(index))
+                    reloaded = True
             except Exception as exc:
                 detail = str(exc)
             time.sleep(0.5)
