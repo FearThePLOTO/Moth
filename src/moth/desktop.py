@@ -1,10 +1,10 @@
 """Desktop shell for the Moth web UI using pywebview.
 
-Uses the operating system's own web view (WebView2/Edge on Windows,
-WebKitGTK on Linux, WKWebView on macOS) instead of bundling Chromium.
-The React UI in ``web/dist`` talks to the Moth assembler/debugger directly
-through pywebview's JavaScript API (``window.pywebview.api``) - no HTTP
-server and no ports. Run with::
+Uses the operating system's own web view: WebView2/Edge on Windows,
+Qt WebEngine on Linux, and WKWebView on macOS. The React UI in ``web/dist``
+is served by pywebview on a loopback port and talks to the assembler and
+debugger through pywebview's JavaScript API (``window.pywebview.api``).
+Run with::
 
     python -m moth.desktop
 

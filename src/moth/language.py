@@ -173,7 +173,7 @@ DIRECTIVE_INFO = [
         "arguments": '"text"',
         "section": ".data",
         "description": (
-            "Store a null-terminated string. Non-ASCII characters keep their low byte, like MARS."
+            "Store a null-terminated Latin-1 string. Characters outside Latin-1 are rejected."
         ),
     },
 ]
