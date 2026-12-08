@@ -20,14 +20,19 @@ if [ "$(uname -s)" != "Linux" ]; then
   echo "Nothing to do: Windows and macOS ship their own web view."
   exit 0
 fi
-if command -v apt-get >/dev/null 2>&1; then
-  sudo apt-get update
-  sudo apt-get install -y --no-install-recommends \
-    libegl1 libgl1 libxkbcommon0 libnss3 libgbm1 libasound2 libxcb-cursor0
-else
+if ! command -v apt-get >/dev/null 2>&1; then
   echo "No apt-get here. Install the Qt WebEngine runtime for your distro, then rerun." >&2
   exit 1
 fi
+# Ubuntu 24.04 and later renamed the ALSA package for the 64-bit time_t move.
+sudo apt-get update
+if apt-cache show libasound2t64 >/dev/null 2>&1; then
+  asound=libasound2t64
+else
+  asound=libasound2
+fi
+sudo apt-get install -y --no-install-recommends \
+  libegl1 libgl1 libxkbcommon0 libnss3 libgbm1 "$asound" libxcb-cursor0
 """
 run_windows = 'echo Nothing to do: Windows ships the WebView2 runtime.'
 
