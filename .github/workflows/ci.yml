@@ -15,6 +15,7 @@ concurrency:
 
 env:
   PYTHONUTF8: "1"
+  UV_CACHE_DIR: ${{ github.workspace }}/.uv-cache
 
 jobs:
   test:
@@ -26,7 +27,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: .uv-cache
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
       - uses: jdx/mise-action@v5
       - run: mise run setup
       - run: mise run test
@@ -36,7 +42,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: .uv-cache
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
       - uses: jdx/mise-action@v5
       - run: mise run setup
       - run: mise run lint
@@ -46,7 +57,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: .uv-cache
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
       - uses: jdx/mise-action@v5
       - run: mise run setup
       - run: mise run web
@@ -56,7 +72,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: .uv-cache
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
       - uses: jdx/mise-action@v5
       - run: mise run setup
       - run: mise run setup:system
@@ -68,6 +89,30 @@ jobs:
           QTWEBENGINE_CHROMIUM_FLAGS: "--no-sandbox --disable-gpu"
         run: mise run smoke
 
+  package-linux:
+    name: package (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: .uv-cache
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
+      - uses: jdx/mise-action@v5
+      - run: mise run setup
+      - run: mise run setup:system
+      - name: Build executable
+        run: mise run package
+      - name: Executable smoke test
+        timeout-minutes: 5
+        env:
+          PYWEBVIEW_GUI: qt
+          QT_QPA_PLATFORM: offscreen
+          QTWEBENGINE_CHROMIUM_FLAGS: "--no-sandbox --disable-gpu"
+        run: ./dist/MothIDE/MothIDE --smoke-test
+
   package:
     name: package (windows)
     runs-on: windows-latest
@@ -75,7 +120,12 @@ jobs:
     env:
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--disable-gpu --no-sandbox"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: .uv-cache
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
       - uses: jdx/mise-action@v5
       - run: mise run setup
       - name: Source smoke test
@@ -108,7 +158,7 @@ jobs:
       - name: Zip executable
         shell: pwsh
         run: Compress-Archive -Path "dist/MothIDE" -DestinationPath "dist/MothIDE-windows.zip" -Force
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: MothIDE-windows
           path: dist/MothIDE-windows.zip
