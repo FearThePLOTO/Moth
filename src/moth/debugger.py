@@ -59,10 +59,15 @@ class Debugger:
         return None if instruction is None else instruction.line
 
     def address_for_line(self, line: int) -> int:
-        addresses = [i.address for i in self.program.instructions if i.line == line]
-        if not addresses:
+        candidates = [i for i in self.program.instructions if i.line >= line]
+        if not candidates:
             raise ValueError(f"No instruction on line {line}")
-        return min(addresses)
+        # A breakpoint requested on a label-only, blank or directive line
+        # lands on the next executable line (what editor gutters expect);
+        # only a line past the last instruction is rejected above.
+        return min(
+            candidates, key=lambda instruction: (instruction.line, instruction.address)
+        ).address
 
     def address_for_label(self, label: str) -> int:
         address = self.program.symbols.get(label)

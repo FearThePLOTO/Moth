@@ -1,0 +1,1015 @@
+"""Desktop shell for the Moth web UI using pywebview.
+
+Uses the operating system's own web view: WebView2/Edge on Windows,
+Qt WebEngine on Linux, and WKWebView on macOS. The React UI in ``web/dist``
+is served by pywebview on a loopback port and talks to the assembler and
+debugger through pywebview's JavaScript API (``window.pywebview.api``).
+Run with::
+
+    python -m moth.desktop
+
+Build the frontend first (`pnpm --dir web run build`) so `web/dist` exists.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from moth.asm import assemble
+from moth.debugger import DEFAULT_MAX_STEPS, Debugger
+from moth.interpreter import Interpreter
+from moth.language import lint_source
+from moth.registers import REGISTER_NAME_TO_NUMBER
+from moth.state import DATA_START, STACK_START, TEXT_START, State
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if getattr(sys, "frozen", False):
+    # PyInstaller bundle: web/dist is packed next to the executable resources.
+    DIST_DIR = Path(getattr(sys, "_MEIPASS", REPO_ROOT)) / "web" / "dist"
+else:
+    DIST_DIR = REPO_ROOT / "web" / "dist"
+MAX_TRACE_LINES = 1000
+SP_REGISTER = REGISTER_NAME_TO_NUMBER["$sp"]
+
+PROJECT_EXTENSIONS = {".asm", ".s", ".mips", ".txt", ".json", ".md"}
+PROJECT_SKIP_DIRS = {
+    ".git",
+    ".idea",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "node_modules",
+    "dist",
+    "build",
+}
+MAX_PROJECT_FILES = 200
+MAX_PROJECT_FILE_BYTES = 512 * 1024
+MAX_PROJECT_DEPTH = 6
+
+
+def _system_theme() -> str:
+    """Return the OS light/dark preference. Best effort, dark on failure."""
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            ) as key:
+                return "light" if winreg.QueryValueEx(key, "AppsUseLightTheme")[0] else "dark"
+        except OSError:
+            return "dark"
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.run(
+                ["defaults", "read", "-g", "AppleInterfaceStyle"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            return "dark" if "dark" in out.stdout.lower() else "light"
+        except (OSError, subprocess.SubprocessError):
+            return "light"
+    # Linux: prefer the XDG desktop portal, then GNOME settings, then the
+    # GTK theme name. Qt WebEngine reports light on some compositors, so the
+    # web layer alone cannot be trusted.
+    queries = [
+        (
+            [
+                "gdbus",
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.portal.Desktop",
+                "--object-path",
+                "/org/freedesktop/portal/desktop",
+                "--method",
+                "org.freedesktop.portal.Settings.Read",
+                "org.freedesktop.appearance",
+                "color-scheme",
+            ],
+            (("uint32 1", "dark"), ("uint32 2", "light")),
+        ),
+        (
+            ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+            (("dark", "dark"), ("light", "light")),
+        ),
+    ]
+    for command, matches in queries:
+        try:
+            out = subprocess.run(command, capture_output=True, text=True, timeout=2)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for needle, theme in matches:
+            if needle in out.stdout:
+                return theme
+    try:
+        out = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.interface", "gtk-theme"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        if "dark" in out.stdout.lower():
+            return "dark"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "dark"
+
+
+def _scan_project_files(root: Path) -> list[dict]:
+    """List supported project files under root with their text content."""
+    files: list[dict] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        current = Path(dirpath)
+        try:
+            relative_dir = current.relative_to(root)
+        except ValueError:
+            continue
+        depth = 0 if str(relative_dir) == "." else len(relative_dir.parts)
+        dirnames[:] = sorted(
+            name for name in dirnames if name not in PROJECT_SKIP_DIRS and not name.startswith(".")
+        )
+        if depth >= MAX_PROJECT_DEPTH:
+            dirnames[:] = []
+        for filename in sorted(filenames):
+            if len(files) >= MAX_PROJECT_FILES:
+                return files
+            if Path(filename).suffix.lower() not in PROJECT_EXTENSIONS:
+                continue
+            path = current / filename
+            try:
+                if path.stat().st_size > MAX_PROJECT_FILE_BYTES:
+                    continue
+                content = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            files.append(
+                {
+                    "path": str(path),
+                    "relative": path.relative_to(root).as_posix(),
+                    "name": filename,
+                    "content": content,
+                }
+            )
+    return files
+
+
+class _RunStopped(Exception):
+    """Raised inside a threaded run when the user presses Stop."""
+
+
+REGISTER_ORDER = [
+    "$zero",
+    "$at",
+    "$v0",
+    "$v1",
+    "$a0",
+    "$a1",
+    "$a2",
+    "$a3",
+    *[f"$t{i}" for i in range(10)],
+    *[f"$s{i}" for i in range(8)],
+    "$gp",
+    "$sp",
+    "$fp",
+    "$ra",
+    "$k0",
+    "$k1",
+]
+
+
+class MothApi:
+    """Exposed to JavaScript as ``window.pywebview.api``."""
+
+    def __init__(self) -> None:
+        self._debugger: Debugger | None = None
+        self._entry = TEXT_START
+        self._lock = threading.Lock()
+        self._trace: list[str] = []
+        self._executed_steps = 0
+        self._window = None
+        self._stop_requested = threading.Event()
+        self._run_thread: threading.Thread | None = None
+        self._last_run: dict | None = None
+        self._waiting_for_input = False
+
+    def _run_active(self) -> bool:
+        return self._run_thread is not None and self._run_thread.is_alive()
+
+    # -- state snapshot -------------------------------------------------
+    def _snapshot(self, status: str = "ready", error: str | None = None, steps: int = 0) -> dict:
+        dbg = self._debugger
+        if dbg is None:
+            return {
+                "status": "no-program",
+                "registers": {},
+                "pc": 0,
+                "hi": 0,
+                "lo": 0,
+                "line": None,
+                "output": "",
+                "halted": False,
+                "error": error,
+                "steps": 0,
+                "breakpoints": [],
+                "memory": [],
+                "trace": [],
+                "waitingForInput": False,
+                "inputService": None,
+            }
+        registers = {
+            name: dbg.state.read_reg(REGISTER_NAME_TO_NUMBER[name])
+            for name in REGISTER_ORDER
+            if name in REGISTER_NAME_TO_NUMBER
+        }
+        return {
+            "status": status,
+            "registers": registers,
+            "pc": dbg.pc,
+            "hi": dbg.state.hi,
+            "lo": dbg.state.lo,
+            "line": dbg.current_line,
+            "output": dbg.output,
+            "halted": dbg.halted,
+            "error": error,
+            "steps": steps,
+            "breakpoints": sorted(dbg.breakpoints),
+            "memory": self._memory_rows(dbg),
+            "trace": list(self._trace),
+            "waitingForInput": self._waiting_for_input,
+            "inputService": (
+                dbg.state.read_reg(REGISTER_NAME_TO_NUMBER["$v0"])
+                if self._waiting_for_input
+                else None
+            ),
+        }
+
+    @staticmethod
+    def _normalize(event) -> tuple[str, str | None]:
+        """Map events to UI status.
+
+        A top-level `jr $ra` from main lands on address 0 and the engine
+        reports "No instruction"; MARS treats that as normal termination.
+        """
+        error_text = str(event.error) if event.error is not None else None
+        if (
+            event.reason == "error"
+            and event.address == 0
+            and error_text
+            and "No instruction" in error_text
+        ):
+            return "finished", None
+        return event.reason, error_text
+
+    @staticmethod
+    def _input_needed(dbg: Debugger, error_text: str | None) -> bool:
+        """True when execution stopped only because a read syscall needs input."""
+        if not error_text or "No more input available" not in error_text:
+            return False
+        service = dbg.state.read_reg(REGISTER_NAME_TO_NUMBER["$v0"])
+        return service in (5, 8, 12)
+
+    @staticmethod
+    def _memory_rows(dbg: Debugger) -> list[dict]:
+        """Rows for the .data, .text and current .stack window.
+
+        .data comes from live memory, .text from the assembled instruction
+        words (little-endian, like the engine memory), and .stack is a
+        window around $sp plus any written stack addresses near the top.
+        """
+        by_row: dict[int, list[int]] = {}
+
+        def read_row(row_addr: int) -> list[int]:
+            values = []
+            for offset in range(4):
+                try:
+                    values.append(dbg.state.memory.read_byte(row_addr + offset))
+                except Exception:
+                    values.append(0)
+            return values
+
+        for addr in dbg.program.data:
+            row_addr = addr - (addr % 4)
+            if row_addr not in by_row:
+                by_row[row_addr] = read_row(row_addr)
+
+        # Addresses actually written at runtime (e.g. buffers reserved with
+        # .space, which the assembler no longer materializes as zero bytes).
+        for addr in dbg.state.memory.data:
+            if DATA_START <= addr < STACK_START:
+                row_addr = addr - (addr % 4)
+                if row_addr not in by_row:
+                    by_row[row_addr] = read_row(row_addr)
+
+        for instruction in dbg.program.instructions:
+            row_addr = instruction.address - (instruction.address % 4)
+            if row_addr not in by_row:
+                word = instruction.word or 0
+                by_row[row_addr] = list(word.to_bytes(4, "little"))
+
+        aligned_sp = dbg.state.read_reg(SP_REGISTER)
+        aligned_sp -= aligned_sp % 4
+        stack_rows = {aligned_sp - 60 + i * 4 for i in range(31)}
+        stack_rows.update(
+            addr - (addr % 4)
+            for addr in dbg.state.memory.data
+            if STACK_START - 0x1000 <= addr <= STACK_START + 0x100
+        )
+        for row_addr in stack_rows:
+            if row_addr not in by_row:
+                by_row[row_addr] = read_row(row_addr)
+
+        return [{"address": addr, "bytes": by_row[addr]} for addr in sorted(by_row)]
+
+    @contextmanager
+    def _tracing(self, dbg: Debugger, cancellable: bool = False) -> Iterator[None]:
+        """Record one terminal line per executed instruction while running.
+
+        The trace is capped so a program that runs to the step limit cannot
+        flood the UI with a million lines; a truncation marker is appended.
+        When cancellable, a requested stop aborts the run between steps.
+        """
+        self._trace = []
+        self._executed_steps = 0
+        interpreter = dbg.interpreter
+        original_step = interpreter.step
+        by_address = {i.address: i for i in dbg.program.instructions}
+        truncated = False
+
+        def recording_step(*args, **kwargs):
+            nonlocal truncated
+            self._executed_steps += 1
+            if cancellable and self._stop_requested.is_set():
+                raise _RunStopped
+            instruction = by_address.get(dbg.pc)
+            if instruction is not None:
+                if len(self._trace) < MAX_TRACE_LINES:
+                    self._trace.append(f"[0x{dbg.pc:08x}] {instruction.text}")
+                elif not truncated:
+                    self._trace.append("... (trace truncated)")
+                    truncated = True
+            return original_step(*args, **kwargs)
+
+        interpreter.step = recording_step  # type: ignore[method-assign]
+        try:
+            yield
+        finally:
+            interpreter.step = original_step  # type: ignore[method-assign]
+
+    # -- API called from JavaScript (returns JSON strings) ---------------
+    def assemble(self, source: str, inputs: list | None = None) -> str:
+        with self._lock:
+            if self._run_active():
+                return json.dumps(
+                    {"errors": [], "instructions": [], "state": self._snapshot("running")}
+                )
+            self._trace = []
+            self._last_run = None
+            self._waiting_for_input = False
+            clean_inputs = [
+                item if isinstance(item, (int, str)) else str(item) for item in (inputs or [])
+            ]
+            try:
+                program = assemble(source)
+            except Exception as exc:
+                return json.dumps(
+                    {
+                        "errors": [{"line": 0, "column": 0, "message": str(exc)}],
+                        "instructions": [],
+                        "state": self._snapshot("error"),
+                    }
+                )
+            errors = [
+                {"line": e.line, "column": e.column, "message": e.message} for e in program.errors
+            ]
+            if errors:
+                self._debugger = None
+                return json.dumps({"errors": errors, "instructions": [], "state": self._snapshot()})
+            state = State()
+            # Like MARS/QtSPIM: start at `main` when the program declares it,
+            # otherwise at the first instruction.
+            self._entry = program.symbols.get("main", TEXT_START)
+            state.pc = self._entry
+            self._debugger = Debugger(Interpreter(program, state, inputs=clean_inputs))
+            instructions = [
+                {"address": i.address, "line": i.line, "text": i.text, "word": i.word}
+                for i in program.instructions
+            ]
+            return json.dumps(
+                {
+                    "errors": [],
+                    "instructions": instructions,
+                    "state": self._snapshot(),
+                }
+            )
+
+    def lint(self, source: str) -> str:
+        """Assemble without touching the debugger and return diagnostics.
+
+        Used by live linting in the editor: it is the same assembler the Run
+        command uses, so the squiggles always match what would happen on Run.
+        """
+        return json.dumps({"errors": lint_source(source)})
+
+    def reset(self) -> str:
+        with self._lock:
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            self._trace = []
+            self._last_run = None
+            self._waiting_for_input = False
+            if self._debugger is not None:
+                self._debugger.reset()
+                self._debugger.interpreter.state.pc = self._entry
+            return json.dumps(self._snapshot())
+
+    def step(self) -> str:
+        with self._lock:
+            dbg = self._debugger
+            if dbg is None:
+                return json.dumps(self._snapshot())
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            with self._tracing(dbg):
+                event = dbg.step()
+            error = str(event.error) if event.error is not None else None
+            if self._input_needed(dbg, error):
+                self._waiting_for_input = True
+                return json.dumps(self._snapshot("input", None, event.steps))
+            reason, error = self._normalize(event)
+            return json.dumps(self._snapshot(reason, error, event.steps))
+
+    # JavaScript-friendly alias: step into a jal instead of over it.
+    def stepInto(self) -> str:
+        return self.step()
+
+    def stepOut(self) -> str:
+        with self._lock:
+            dbg = self._debugger
+            if dbg is None:
+                return json.dumps(self._snapshot())
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            if not dbg.call_stack:
+                with self._tracing(dbg):
+                    event = dbg.step()
+                error = str(event.error) if event.error is not None else None
+                if self._input_needed(dbg, error):
+                    self._waiting_for_input = True
+                    return json.dumps(self._snapshot("input", None, event.steps))
+                reason, error = self._normalize(event)
+                return json.dumps(self._snapshot(reason, error, event.steps))
+            return_address = dbg.call_stack[-1].return_address
+            target_depth = len(dbg.call_stack) - 1
+            reason = "step_out"
+            steps = 0
+            error_text: str | None = None
+            with self._tracing(dbg):
+                while steps < DEFAULT_MAX_STEPS:
+                    event = dbg.step()
+                    steps += event.steps
+                    if event.reason != "step":
+                        reason = event.reason
+                        error_text = str(event.error) if event.error is not None else None
+                        break
+                    if dbg.halted:
+                        reason = "finished"
+                        break
+                    if dbg.pc in dbg.breakpoints:
+                        reason = "breakpoint"
+                        break
+                    if dbg.pc == return_address and len(dbg.call_stack) <= target_depth:
+                        break
+            if self._input_needed(dbg, error_text):
+                self._waiting_for_input = True
+                return json.dumps(self._snapshot("input", None, steps))
+            if reason == "error" and error_text and "No instruction" in error_text and dbg.pc == 0:
+                reason, error_text = "finished", None
+            return json.dumps(self._snapshot(reason, error_text, steps))
+
+    def stepOver(self) -> str:
+        with self._lock:
+            dbg = self._debugger
+            if dbg is None:
+                return json.dumps(self._snapshot())
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            with self._tracing(dbg):
+                event = dbg.step_over()
+            error = str(event.error) if event.error is not None else None
+            if self._input_needed(dbg, error):
+                self._waiting_for_input = True
+                return json.dumps(self._snapshot("input", None, event.steps))
+            reason, error = self._normalize(event)
+            return json.dumps(self._snapshot(reason, error, event.steps))
+
+    def _execute_run(self, ignore_breakpoints: bool) -> None:
+        dbg = self._debugger
+        if dbg is None:
+            return
+        saved_breakpoints = None
+        event = None
+        stopped = False
+        error_text: str | None = None
+        try:
+            with self._tracing(dbg, cancellable=True):
+                if ignore_breakpoints:
+                    saved_breakpoints = dbg.breakpoints
+                    dbg.breakpoints = set()
+                event = dbg.run()
+        except _RunStopped:
+            stopped = True
+        except Exception as exc:
+            error_text = str(exc)
+        finally:
+            if saved_breakpoints is not None:
+                dbg.breakpoints = saved_breakpoints
+        if stopped:
+            self._last_run = {
+                "status": "stopped",
+                "steps": self._executed_steps,
+                "error": None,
+            }
+        elif event is not None:
+            event_error = str(event.error) if event.error is not None else None
+            if self._input_needed(dbg, event_error):
+                self._waiting_for_input = True
+                self._last_run = {"status": "input", "steps": event.steps, "error": None}
+            else:
+                reason, error = self._normalize(event)
+                self._last_run = {"status": reason, "steps": event.steps, "error": error}
+        else:
+            self._last_run = {"status": "error", "steps": self._executed_steps, "error": error_text}
+
+    def _start_run(self, ignore_breakpoints: bool) -> str:
+        with self._lock:
+            if self._debugger is None:
+                return json.dumps(self._snapshot())
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            dbg = self._debugger
+            last = self._last_run
+            if dbg.halted or (last is not None and last.get("status") == "error"):
+                # Restart finished or failed programs instead of replaying the
+                # same stop.
+                saved_breakpoints = set(dbg.breakpoints)
+                dbg.reset()
+                dbg.interpreter.state.pc = self._entry
+                dbg.breakpoints.update(saved_breakpoints)
+                self._waiting_for_input = False
+            self._stop_requested.clear()
+            self._last_run = None
+            self._trace = []
+            self._executed_steps = 0
+            thread = threading.Thread(
+                target=self._execute_run,
+                args=(ignore_breakpoints,),
+                daemon=True,
+                name="moth-run",
+            )
+            self._run_thread = thread
+            thread.start()
+        return json.dumps(self._snapshot("running"))
+
+    def run(self) -> str:
+        return self._start_run(False)
+
+    def runWithoutDebugging(self) -> str:
+        return self._start_run(True)
+
+    def runToLine(self, line: int) -> str:
+        """Run until execution reaches `line` (or stops/breaks/errors/finishes)."""
+        with self._lock:
+            dbg = self._debugger
+            if dbg is None:
+                return json.dumps(self._snapshot())
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            if isinstance(line, bool) or not isinstance(line, int) or line < 1:
+                return json.dumps(self._snapshot())
+            try:
+                target_pc = dbg.address_for_line(line)
+            except ValueError as exc:
+                return json.dumps(self._snapshot("error", str(exc)))
+            self._stop_requested.clear()
+            self._last_run = None
+            self._trace = []
+            self._executed_steps = 0
+            thread = threading.Thread(
+                target=self._execute_run_to_line,
+                args=(target_pc,),
+                daemon=True,
+                name="moth-run-to-line",
+            )
+            self._run_thread = thread
+            thread.start()
+        return json.dumps(self._snapshot("running"))
+
+    def _execute_run_to_line(self, target_pc: int) -> None:
+        dbg = self._debugger
+        if dbg is None:
+            return
+        stopped = False
+        error_text: str | None = None
+        final_status = "paused"
+        final_error: str | None = None
+        try:
+            with self._tracing(dbg, cancellable=True):
+                steps = 0
+                while steps < DEFAULT_MAX_STEPS:
+                    if self._stop_requested.is_set():
+                        raise _RunStopped
+                    # Stop when we're already at the requested address. A
+                    # label/blank/directive request resolves to the address
+                    # of the next instruction, whose line differs from the
+                    # requested line, so compare PCs, not lines.
+                    if dbg.pc == target_pc:
+                        final_status, final_error = "paused", None
+                        break
+                    event = dbg.step()
+                    steps += event.steps
+                    err = str(event.error) if event.error is not None else None
+                    if self._input_needed(dbg, err):
+                        self._waiting_for_input = True
+                        self._last_run = {"status": "input", "steps": steps, "error": None}
+                        return
+                    if event.reason != "step":
+                        final_status, final_error = self._normalize(event)
+                        break
+                    if dbg.halted:
+                        final_status, final_error = "finished", None
+                        break
+                    if dbg.pc in dbg.breakpoints:
+                        final_status, final_error = "breakpoint", None
+                        break
+                    if dbg.pc == target_pc:
+                        final_status, final_error = "paused", None
+                        break
+                else:
+                    final_status, final_error = "step_limit", None
+        except _RunStopped:
+            stopped = True
+        except Exception as exc:
+            error_text = str(exc)
+
+        if stopped:
+            self._last_run = {"status": "stopped", "steps": self._executed_steps, "error": None}
+        elif error_text is not None:
+            self._last_run = {"status": "error", "steps": self._executed_steps, "error": error_text}
+        else:
+            self._last_run = {
+                "status": final_status,
+                "steps": self._executed_steps,
+                "error": final_error,
+            }
+
+    def getState(self) -> str:
+        if self._run_active():
+            return json.dumps(self._snapshot("running", steps=self._executed_steps))
+        last = self._last_run
+        if last is not None:
+            return json.dumps(self._snapshot(last["status"], last["error"], last["steps"]))
+        return json.dumps(self._snapshot())
+
+    def getSystemTheme(self) -> str:
+        return _system_theme()
+
+    def stop(self) -> str:
+        self._stop_requested.set()
+        if self._run_active():
+            return json.dumps(self._snapshot("running", steps=self._executed_steps))
+        return json.dumps(self._snapshot())
+
+    def submitInput(self, value) -> str:
+        """Feed one typed value to the read syscall that is waiting for it.
+
+        The failed read left the PC on the syscall instruction, so the next
+        Run/Step simply retries it and consumes this queued value first.
+        """
+        with self._lock:
+            dbg = self._debugger
+            if dbg is None or not self._waiting_for_input:
+                return json.dumps(self._snapshot())
+            self._waiting_for_input = False
+            self._trace = []
+            self._last_run = None
+            if isinstance(value, bool) or not isinstance(value, (int, str)):
+                value = str(value)
+            dbg.interpreter.inputs.append(value)
+            return json.dumps(self._snapshot("paused"))
+
+    def toggleBreakpoint(self, line: int) -> str:
+        with self._lock:
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            if isinstance(line, bool) or not isinstance(line, int) or line < 1:
+                return json.dumps(self._snapshot())
+            self._trace = []
+            dbg = self._debugger
+            if dbg is not None:
+                try:
+                    address = dbg.address_for_line(line)
+                except ValueError:
+                    address = None
+                if address is not None:
+                    if address in dbg.breakpoints:
+                        dbg.clear_breakpoint(address)
+                    else:
+                        dbg.set_breakpoint(address)
+            return json.dumps(self._snapshot())
+
+    def setBreakpoints(self, lines) -> str:
+        """Replace all breakpoints with the ones for `lines` (deduped by address)."""
+        with self._lock:
+            if self._run_active():
+                return json.dumps(self._snapshot("running", steps=self._executed_steps))
+            dbg = self._debugger
+            if dbg is None or not isinstance(lines, (list, tuple)):
+                return json.dumps(self._snapshot())
+            self._trace = []
+            dbg.breakpoints.clear()
+            addresses: set[int] = set()
+            for line in lines:
+                if isinstance(line, bool) or not isinstance(line, int) or line < 1:
+                    continue
+                try:
+                    addresses.add(dbg.address_for_line(line))
+                except ValueError:
+                    continue
+            for address in addresses:
+                dbg.set_breakpoint(address)
+            return json.dumps(self._snapshot())
+
+    # -- real files on disk (native dialogs on the desktop) --------------
+    def _show_dialog(self, dialog_type, **kwargs):
+        """Show a native file dialog in a separate GUI process.
+
+        pywebview's Windows backend runs dialogs on the calling thread;
+        JS-API calls arrive on a non-GUI thread, where the WinForms dialog
+        blocks without ever appearing. A short-lived subprocess
+        (moth.file_dialog) owns a normal GUI main thread, so its dialog
+        shows reliably. Falls back to pywebview's own dialog only if the
+        subprocess cannot run at all.
+        """
+        window = self._window
+        if window is None:
+            return None
+        kind = {10: "open", 20: "folder", 30: "save"}.get(int(dialog_type), "open")
+        payload = {
+            "save_filename": kwargs.get("save_filename", ""),
+            "file_types": list(kwargs.get("file_types", ())),
+        }
+        env = None
+        if getattr(sys, "frozen", False):
+            args = [sys.executable, "--moth-file-dialog", kind, json.dumps(payload)]
+        else:
+            args = [
+                sys.executable,
+                "-c",
+                "from moth.file_dialog import main; main()",
+                "--moth-file-dialog",
+                kind,
+                json.dumps(payload),
+            ]
+            env = dict(os.environ)
+            src_dir = str(Path(__file__).resolve().parents[1])
+            existing = env.get("PYTHONPATH", "")
+            env["PYTHONPATH"] = src_dir + (os.pathsep + existing if existing else "")
+        proc = subprocess.run(args, capture_output=True, env=env)
+        if proc.returncode != 0:
+            # Subprocess unavailable (e.g. no Tkinter): try pywebview itself.
+            return window.create_file_dialog(dialog_type, **kwargs)
+        stdout = proc.stdout
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", errors="replace")
+        lines = stdout.strip().splitlines()
+        path = lines[-1].strip() if lines else ""
+        return (path,) if path else None
+
+    def openFile(self) -> str:
+        if self._window is None:
+            return json.dumps({"cancelled": True})
+        import webview
+
+        try:
+            result = self._show_dialog(
+                webview.FileDialog.OPEN,
+                allow_multiple=False,
+                file_types=("Source and text (*.asm;*.mips;*.s;*.txt)", "All files (*.*)"),
+            )
+        except Exception as exc:
+            return json.dumps({"cancelled": True, "error": str(exc)})
+        if not result:
+            return json.dumps({"cancelled": True})
+        path = Path(result[0])
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            return json.dumps({"cancelled": True, "error": str(exc)})
+        return json.dumps({"path": str(path), "name": path.name, "content": content})
+
+    def saveFile(self, path: str | None, content: str, suggested_name: str | None = None) -> str:
+        if not path:
+            if self._window is None:
+                return json.dumps({"cancelled": True})
+            import webview
+
+            try:
+                result = self._show_dialog(
+                    webview.FileDialog.SAVE,
+                    save_filename=suggested_name or "main.asm",
+                    file_types=("Source and text (*.asm;*.mips;*.s;*.txt)", "All files (*.*)"),
+                )
+            except Exception as exc:
+                return json.dumps({"cancelled": True, "error": str(exc)})
+            if not result:
+                return json.dumps({"cancelled": True})
+            path = result[0]
+        target = Path(path)
+        try:
+            target.write_text(content, encoding="utf-8")
+        except OSError as exc:
+            return json.dumps({"cancelled": True, "error": str(exc)})
+        return json.dumps({"path": str(target), "name": target.name})
+
+    def openFolder(self) -> str:
+        if self._window is None:
+            return json.dumps({"cancelled": True})
+        import webview
+
+        try:
+            result = self._show_dialog(webview.FileDialog.FOLDER)
+        except Exception as exc:
+            return json.dumps({"cancelled": True, "error": str(exc)})
+        if not result:
+            return json.dumps({"cancelled": True})
+        path = Path(result[0])
+        return json.dumps(
+            {
+                "path": str(path),
+                "name": path.name or str(path),
+                "files": _scan_project_files(path),
+            }
+        )
+
+
+def _gui() -> str | None:
+    """Skip pywebview's GTK probe on Linux: the ui extra installs Qt."""
+    if os.environ.get("PYWEBVIEW_GUI"):
+        return None
+    return "qt" if sys.platform.startswith("linux") else None
+
+
+ENGINE_SMOKE_SOURCE = """
+.text
+main:
+    li   $t0, 2
+    addi $t1, $t0, 3
+    li   $v0, 10
+    syscall
+"""
+
+
+def _engine_smoke(api: MothApi) -> tuple[bool, str]:
+    """Assemble and step a tiny program inside the running app.
+
+    ``li`` is a pseudo instruction, so this reads PseudoOps.txt and catches a
+    bundle that is missing engine data even when the window still loads.
+    """
+    try:
+        assembled = json.loads(api.assemble(ENGINE_SMOKE_SOURCE))
+    except Exception as exc:
+        return False, f"engine assemble raised {exc}"
+    if assembled.get("errors"):
+        return False, f"engine errors={assembled['errors']!r}"
+    snapshot: dict = {}
+    for _ in range(10):
+        snapshot = json.loads(api.step())
+        if snapshot.get("status") in {"finished", "halted", "error"}:
+            break
+    result = snapshot.get("registers", {}).get("$t1")
+    if snapshot.get("status") != "finished" or result != 5:
+        return False, f"engine status={snapshot.get('status')!r} $t1={result!r}"
+    return True, "engine=ok"
+
+
+def _smoke_test(index: Path, api: MothApi) -> int:
+    """Open the real UI, confirm React and the bridge loaded, then exit.
+
+    Used by CI to prove the desktop window starts and serves the built web
+    assets, including inside the PyInstaller bundle.
+    """
+    import webview
+
+    window = webview.create_window(
+        "Moth IDE",
+        url=str(index),
+        js_api=api,
+        width=1024,
+        height=700,
+        hidden=True,
+        http_port=0,
+        background_color="#0a0a0a",
+    )
+    api._window = window
+    passed = False
+    reloaded = False
+    started = time.monotonic()
+
+    def check() -> None:
+        nonlocal passed, reloaded
+        deadline = time.monotonic() + 30
+        detail = "timed out"
+        while time.monotonic() < deadline:
+            try:
+                title = window.evaluate_js("document.title")
+                root = window.evaluate_js("document.getElementById('root')?.children.length ?? 0")
+                bridge = window.evaluate_js("!!(window.pywebview && window.pywebview.api)")
+                detail = f"title={title!r} root={root!r} bridge={bridge!r}"
+                if title == "Moth IDE" and int(root or 0) > 0 and bridge:
+                    passed = True
+                    break
+                if not reloaded and time.monotonic() - started > 3:
+                    # The local HTTP server can still be binding when the first
+                    # load fires on a slow runner. Reload once it is definitely up.
+                    window.load_url(str(index))
+                    reloaded = True
+            except Exception as exc:
+                detail = str(exc)
+            time.sleep(0.5)
+        engine_ok, engine_detail = _engine_smoke(api)
+        passed = passed and engine_ok
+        detail = f"{detail} {engine_detail}"
+        print(f"SMOKE_{'OK' if passed else 'FAIL'} {detail}", flush=True)
+        window.destroy()
+
+    webview.start(check, debug=False, gui=_gui())
+    return 0 if passed else 1
+
+
+def main() -> int:
+    if "--moth-file-dialog" in sys.argv:
+        # Frozen-build dialog subprocess entry point (see _show_dialog).
+        from moth.file_dialog import main as dialog_main
+
+        return dialog_main(sys.argv)
+    try:
+        import webview
+    except ImportError:
+        print(
+            'pywebview is not installed. Run: python -m pip install -e ".[ui]"',
+            file=sys.stderr,
+        )
+        return 1
+
+    index = DIST_DIR / "index.html"
+    api = MothApi()
+    if "--smoke-test" in sys.argv:
+        if not index.is_file():
+            print("Moth web UI is not built; run pnpm --dir web run build", file=sys.stderr)
+            return 1
+        return _smoke_test(index, api)
+    if index.is_file():
+        window = webview.create_window(
+            "Moth IDE",
+            url=str(index),
+            js_api=api,
+            width=1440,
+            height=900,
+            min_size=(1100, 700),
+            background_color="#0a0a0a",
+            text_select=True,
+        )
+        api._window = window
+    else:
+        window = webview.create_window(
+            "Moth IDE",
+            html=(
+                "<html><body style='background:#0a0a0a;color:#cfd6d1;"
+                "font-family:sans-serif;padding:40px'>"
+                "<h2>Moth web UI is not built yet</h2>"
+                "<p>Run <code>pnpm --dir web run build</code> first, then relaunch.</p>"
+                "</body></html>"
+            ),
+            js_api=api,
+            width=800,
+            height=400,
+            text_select=True,
+        )
+        api._window = window
+    webview.start(debug=False, gui=_gui())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

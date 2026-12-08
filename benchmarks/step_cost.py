@@ -1,6 +1,6 @@
-"""Time Interpreter.step() on a loop with a large data segment.
+"""Time Interpreter.step() on a loop with a sparse .space data segment.
 
-Run from the repo root: .venv/bin/python benchmarks/step_cost.py
+Run from the repo root: uv run python benchmarks/step_cost.py
 """
 
 import argparse
@@ -36,6 +36,8 @@ def main() -> None:
         interp.step()
     elapsed = time.perf_counter() - start
 
+    # .space reserves addresses without materializing bytes, so this reports
+    # the sparse store, not the reservation.
     print(f"{args.steps} steps, {len(interp.state.memory.data)} memory bytes")
     print(f"{elapsed:.3f} s, {elapsed / args.steps * 1e6:.1f} us/step")
 

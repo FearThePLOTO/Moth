@@ -4,7 +4,7 @@
 
 Moth is a MIPS assembler and step debugger. It turns MIPS source into machine words and keeps the source line, address, and bit fields in one place.
 
-The assembler is complete for the lab instruction set. The interpreter and step debugger run from the command line or the optional Qt UI.
+The assembler is complete for the lab instruction set. The interpreter and step debugger run from the command line or in the desktop IDE.
 
 <br clear="left">
 
@@ -12,42 +12,58 @@ The assembler is complete for the lab instruction set. The interpreter and step 
 
 # How to install
 
-Requires Python 3.11 or newer.
+**There is no installer yet. Moth runs from source.** You need git and
+[mise](https://mise.jdx.dev). mise installs Python, Node, pnpm, and every
+dependency for you.
+
+Install mise once:
+
+```sh
+curl -fsSL https://mise.run | sh        # Linux and macOS
+```
+
+```powershell
+irm https://mise.run/powershell | iex   # Windows
+```
+
+Then:
 
 ```sh
 git clone https://github.com/FearThePLOTO/Moth.git
 cd Moth
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[dev]"
+mise trust
+mise run setup
+mise run run
 ```
 
-On Windows, activate with `.venv\Scripts\activate`.
-
-The UI is optional and needs Qt:
+On Debian and Ubuntu the desktop window also needs the Qt system libraries:
 
 ```sh
-python -m pip install -e ".[ui]"
+mise run setup:system
 ```
+
+On other distros install the Qt WebEngine runtime with your package manager.
+
+See [CONTRIBUTORS.md](CONTRIBUTORS.md) for the rest of the commands.
 
 # Usage
 
 Assemble a file and see the machine word behind each instruction:
 
 ```sh
-moth asm program.asm
+uv run moth asm program.asm
 ```
 
 Run it. `--input` preloads values for read syscalls, in order:
 
 ```sh
-moth run program.asm --input 5 --input 7
+uv run moth run program.asm --input 5 --input 7
 ```
 
 Step through it:
 
 ```sh
-moth debug program.asm
+uv run moth debug program.asm
 ```
 
 Inside the debugger:
@@ -64,11 +80,9 @@ Inside the debugger:
 | `q` | Quit |
 | `h` | Help |
 
-Start the Qt UI:
-
-```sh
-python -m moth.ui
-```
+Program input for read syscalls (`$v0` = 5, 8, 12) is entered in the
+PROGRAM INPUT box in the Run & Debug panel and applied on the next
+Assemble / Run.
 
 The assembler also works as a library:
 
@@ -95,47 +109,20 @@ for ins in program.instructions:
 # Development
 
 ```sh
-python -m pytest
-ruff check .
-ruff format --check .
+mise run check   # lint, test, build the UI, and smoke the desktop app
 ```
 
-CI runs the tests on Ubuntu and Windows, checks the UI offscreen, and runs Ruff.
+CI runs the same tasks on Ubuntu and Windows, builds a Windows executable, and
+launches it before uploading the zip. See [CONTRIBUTORS.md](CONTRIBUTORS.md) for
+every task.
 
-# Team
+Build a standalone app folder for the current OS:
 
-<table>
-  <tr>
-    <td align="center" width="14%">
-      <a href="https://github.com/FearThePLOTO"><img src="https://github.com/FearThePLOTO.png?size=160" width="80" height="80" alt="Abdallh Ashraf"></a><br>
-      <b>Abdallh Ashraf</b>
-    </td>
-    <td align="center" width="14%">
-      <a href="https://github.com/mohamed-magdy19"><img src="https://github.com/mohamed-magdy19.png?size=160" width="80" height="80" alt="Mohamed Hendawy"></a><br>
-      <b>Mohamed Hendawy</b>
-    </td>
-    <td align="center" width="14%">
-      <a href="https://github.com/MohamedAttia2005"><img src="https://github.com/MohamedAttia2005.png?size=160" width="80" height="80" alt="Mohamed Abdulrahman"></a><br>
-      <b>Mohamed Abdulrahman</b>
-    </td>
-    <td align="center" width="14%">
-      <a href="https://github.com/raghdaa-gad"><img src="https://github.com/raghdaa-gad.png?size=160" width="80" height="80" alt="Raghda Gad"></a><br>
-      <b>Raghda Gad</b>
-    </td>
-    <td align="center" width="14%">
-      <a href="https://github.com/Mo-Bassem"><img src="https://github.com/Mo-Bassem.png?size=160" width="80" height="80" alt="Mohamed Basem"></a><br>
-      <b>Mohamed Basem</b>
-    </td>
-    <td align="center" width="14%">
-      <a href="https://github.com/noorkandil"><img src="https://github.com/noorkandil.png?size=160" width="80" height="80" alt="Noor Mousa"></a><br>
-      <b>Noor Mousa</b>
-    </td>
-    <td align="center" width="14%">
-      <a href="https://github.com/yousef394"><img src="https://github.com/yousef394.png?size=160" width="80" height="80" alt="Yousef Ahmed"></a><br>
-      <b>Yousef Ahmed</b>
-    </td>
-  </tr>
-</table>
+```sh
+mise run package
+```
+
+The output is `dist/MothIDE/`. On Windows, zip it and run `MothIDE.exe`.
 
 # License
 

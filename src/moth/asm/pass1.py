@@ -186,9 +186,8 @@ def process_space(
         add_error(errors, line, f".space size must be 0 to {MAX_SPACE}")
         return data_address
 
-    for offset in range(size):
-        data[data_address + offset] = 0
-
+    # Reserve only: sparse memory reads unwritten addresses back as 0, so
+    # storing every zero byte would bloat program.data (and every snapshot).
     return data_address + size
 
 
@@ -212,8 +211,13 @@ def process_asciiz(
         add_error(errors, line, "Invalid .asciiz string")
         return data_address
 
-    # MARS stores each character as one byte, so non-ASCII text keeps its low byte.
-    encoded = bytes(ord(char) & 0xFF for char in value) + b"\x00"
+    # One byte per character (MARS-style). Characters outside Latin-1 have no
+    # single-byte form, so refuse them instead of silently truncating.
+    try:
+        encoded = value.encode("latin-1") + b"\x00"
+    except UnicodeEncodeError:
+        add_error(errors, line, "Invalid .asciiz string: character outside Latin-1")
+        return data_address
 
     for byte in encoded:
         data[data_address] = byte

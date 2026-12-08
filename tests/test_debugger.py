@@ -108,6 +108,17 @@ def test_source_breakpoint_on_empty_line_is_rejected():
         debugger.set_source_breakpoint(7)
 
 
+def test_source_breakpoint_on_label_only_line_maps_to_next_instruction():
+    program = assemble(".text\nmain:\nloop:\n    addi $t0, $t0, -1\n    bne $t0, $zero, loop\n")
+    assert program.errors == []
+    debugger = Debugger(Interpreter(program, State()))
+    # Line 3 is the label-only "loop:" line; the breakpoint lands on line 4.
+    assert debugger.set_source_breakpoint(3) == line_address(debugger, 4)
+    event = debugger.run()
+    assert event.reason == "breakpoint"
+    assert debugger.current_line == 4
+
+
 def test_run_stops_at_max_steps():
     program = assemble((FIXTURES / "spin.asm").read_text())
     debugger = Debugger(Interpreter(program, State()))

@@ -1,0 +1,76 @@
+min_version = "2026.11.0"
+
+[tools]
+python = "3.12"
+node = "22"
+pnpm = "10"
+uv = "0.13"
+
+[tasks.setup]
+description = "Install the pinned tools and every project dependency"
+run = [
+  "uv sync --all-extras",
+  "pnpm --dir web install --frozen-lockfile",
+]
+
+[tasks."setup:system"]
+description = "Install the system libraries the desktop window needs (Linux)"
+run = """
+if [ "$(uname -s)" != "Linux" ]; then
+  echo "Nothing to do: Windows and macOS ship their own web view."
+  exit 0
+fi
+if ! command -v apt-get >/dev/null 2>&1; then
+  echo "No apt-get here. Install the Qt WebEngine runtime for your distro, then rerun." >&2
+  exit 1
+fi
+# Ubuntu 24.04 and later renamed the ALSA package for the 64-bit time_t move.
+sudo apt-get update
+if apt-cache show libasound2t64 >/dev/null 2>&1; then
+  asound=libasound2t64
+else
+  asound=libasound2
+fi
+sudo apt-get install -y --no-install-recommends \
+  libegl1 libgl1 libxkbcommon0 libnss3 libgbm1 "$asound" libxcb-cursor0
+"""
+run_windows = 'echo Nothing to do: Windows ships the WebView2 runtime.'
+
+[tasks.lint]
+description = "Check Python style and formatting"
+run = [
+  "uv run --all-extras ruff check .",
+  "uv run --all-extras ruff format --check .",
+]
+
+[tasks.test]
+description = "Run the Python test suite"
+run = "uv run --all-extras pytest"
+
+[tasks.build]
+description = "Build the web UI into web/dist"
+run = "pnpm --dir web run build"
+
+[tasks.web]
+description = "Build and lint the web UI"
+depends = ["build"]
+run = "pnpm --dir web run lint"
+
+[tasks.smoke]
+description = "Open the real desktop window and check that it loaded"
+depends = ["build"]
+run = "uv run --all-extras python -m moth.desktop --smoke-test"
+
+[tasks.run]
+description = "Build the web UI and open the desktop app"
+depends = ["build"]
+run = "uv run --all-extras python -m moth.desktop"
+
+[tasks.check]
+description = "Run everything CI runs before a merge"
+depends = ["lint", "test", "web", "smoke"]
+
+[tasks.package]
+description = "Build a standalone app folder for this OS in dist/MothIDE"
+depends = ["build"]
+run = "uv run --all-extras --with pyinstaller python -m PyInstaller moth.spec --noconfirm --clean"

@@ -1,9 +1,12 @@
 import pytest
 
+from moth.asm import assemble
 from moth.asm.line import parse_line, parse_lines
 from moth.asm.pass1 import get_instruction_size, pass1
 from moth.asm.pseudo import word_count
+from moth.interpreter import Interpreter
 from moth.model import Program
+from moth.state import DATA_START, State
 
 
 def test_addresses_and_symbols():
@@ -27,7 +30,6 @@ def test_addresses_and_symbols():
     [
         (".data\nv: .word 0x01020304\n", 0x10010000, 0x04),
         (".data\nv: .byte 7\n", 0x10010000, 7),
-        (".data\nv: .space 3\n", 0x10010002, 0),
         ('.data\nv: .asciiz "hi"\n', 0x10010002, 0),
         (".data\n.align 2\nv: .byte 1\n", 0x10010000, 1),
     ],
@@ -36,6 +38,21 @@ def test_directives(source, address, byte):
     program = pass1(parse_lines(source))
     assert program.errors == []
     assert program.data[address] == byte
+
+
+def test_space_reserves_addresses_without_storing_zeroes():
+    program = pass1(parse_lines(".data\nv: .space 3\nw: .byte 7\n"))
+    assert program.errors == []
+    assert program.symbols["w"] == DATA_START + 3
+    assert program.data == {DATA_START + 3: 7}
+
+
+def test_space_bytes_read_as_zero():
+    program = assemble(".data\nbuf: .space 4\n.text\nmain:\n    li $v0, 10\n    syscall\n")
+    assert program.errors == []
+    interp = Interpreter(program, State())
+    assert interp.state.memory.read_byte(DATA_START) == 0
+    assert interp.state.memory.read_byte(DATA_START + 3) == 0
 
 
 def test_word_count_matches_pseudo_table():
@@ -100,3 +117,10 @@ def test_asciiz_stores_one_byte_per_character():
     assert program.errors == []
     assert program.data[0x10010000] == 0xE9
     assert program.data[0x10010001] == 0
+
+
+def test_asciiz_rejects_character_outside_latin1():
+    program = pass1(parse_lines('.data\n.asciiz "مرحبا"\n'))
+    assert len(program.errors) == 1
+    assert "Latin-1" in program.errors[0].message
+    assert 0x10010000 not in program.data

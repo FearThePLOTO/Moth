@@ -1,0 +1,259 @@
+@import "tailwindcss";
+
+/* Self-hosted fonts so the desktop build works fully offline. */
+@font-face {
+  font-family: "Sora";
+  src: url("./assets/fonts/sora-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Sora";
+  src: url("./assets/fonts/sora-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Sora";
+  src: url("./assets/fonts/sora-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Sora";
+  src: url("./assets/fonts/sora-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./assets/fonts/jetbrains-mono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./assets/fonts/jetbrains-mono-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./assets/fonts/jetbrains-mono-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ---------------------------------------------------------------------
+   Design tokens. Every UI color goes through these variables, so the
+   whole app can switch between the dark and light themes.
+   The light theme keeps the Moth green identity: green fills become
+   soft pastels with dark-green text instead of neon on black.
+   --------------------------------------------------------------------- */
+:root {
+  color-scheme: dark;
+  /* Surfaces */
+  --bg: #0a0a0a;
+  --bg-deep: #050606;
+  --panel: #101111;
+  --panel-alt: #101212;
+  --panel-2: #141616;
+  --surface: #0d0f0f;
+  --surface-2: #0f1111;
+  --surface-3: #121414;
+  --surface-4: #121515;
+  --surface-5: #161919;
+  --surface-6: #161a1a;
+  --surface-7: #1a1f1e;
+  --hover: #141717;
+  --hover-2: #1b2020;
+  --hover-3: #1d2322;
+  --hover-4: #151818;
+  --hover-5: #141a14;
+  --hover-6: #1a231b;
+  /* Lines */
+  --line: #232626;
+  --line-soft: #1a1d1d;
+  --line-strong: #2a3330;
+  --line-dim: #2a2f2a;
+  --line-dim-2: #2a2f2e;
+  --line-dark: #1c2120;
+  /* Text */
+  --text: #eceee9;
+  --text-1: #e6ebe7;
+  --text-2: #d7ddd9;
+  --text-soft: #cfd6d1;
+  --text-soft-2: #c7cfca;
+  --muted: #8ea097;
+  --muted-2: #6f7b77;
+  --muted-3: #55605c;
+  --muted-4: #7f8a86;
+  --muted-5: #4a5552;
+  --muted-6: #5f6a66;
+  --green-muted: #8da394;
+  --green-muted-2: #9db8a4;
+  --green-muted-3: #5f7a63;
+  /* Greens */
+  --accent: #5fae52;
+  --accent-soft: #2a3a2a;
+  --green: #6fbe63;
+  --green-bright: #7fd06f;
+  --green-strong: #2f6a3a;
+  --green-line: #2d3f2c;
+  --green-line-2: #2f4a30;
+  --green-line-3: #3f6a45;
+  --green-line-4: #3a4a3a;
+  --green-line-5: #3a5a3a;
+  --green-line-6: #3a5a2a;
+  --green-bg: #121a13;
+  --green-bg-2: #182418;
+  --green-bg-3: #0e130e;
+  --green-bg-4: #1a2f1a;
+  --green-bg-5: #1a241b;
+  --green-bg-6: #162118;
+  --green-bg-7: #162318;
+  --green-bg-8: #1f2a22;
+  --green-tag: #1a3a22;
+  --green-text: #d7ffe0;
+  --green-text-2: #eaffea;
+  --green-text-3: #bfe8b5;
+  --green-text-4: #cfe8c9;
+  --green-text-5: #eaf4e6;
+  /* Status colors */
+  --red: #c86b6b;
+  --red-bg: #3a2222;
+  --red-bright: #ff9a8a;
+  --red-bright-2: #ffc0b5;
+  --red-soft: #e0a0a0;
+  --yellow: #d7c46b;
+  --yellow-bright: #e8d78a;
+  --yellow-bright-2: #ffe9a8;
+  --cyan: #8ecf9b;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  /* Surfaces */
+  --bg: #f2f4f0;
+  --bg-deep: #e9ece6;
+  --panel: #f7f8f5;
+  --panel-alt: #f7f8f5;
+  --panel-2: #eef1ec;
+  --surface: #ffffff;
+  --surface-2: #fbfcf9;
+  --surface-3: #eef1ec;
+  --surface-4: #eef1ec;
+  --surface-5: #f0f3ee;
+  --surface-6: #f0f3ee;
+  --surface-7: #e8ece5;
+  --hover: #e7ebe4;
+  --hover-2: #dde3d9;
+  --hover-3: #d6ddd2;
+  --hover-4: #eaeee6;
+  --hover-5: #e4ecdf;
+  --hover-6: #e2eadd;
+  /* Lines */
+  --line: #d9ded5;
+  --line-soft: #e5e9e1;
+  --line-strong: #c6cec2;
+  --line-dim: #d3d9cf;
+  --line-dim-2: #d3d9cf;
+  --line-dark: #dde2d8;
+  /* Text */
+  --text: #1b211d;
+  --text-1: #242b26;
+  --text-2: #2b332e;
+  --text-soft: #343c36;
+  --text-soft-2: #3d453f;
+  --muted: #5b685f;
+  --muted-2: #626e67;
+  --muted-3: #6e7872;
+  --muted-4: #6b766f;
+  --muted-5: #8a938c;
+  --muted-6: #6f7972;
+  --green-muted: #4f6a55;
+  --green-muted-2: #4f6a55;
+  --green-muted-3: #4f6a55;
+  /* Greens */
+  --accent: #2b6f35;
+  --accent-soft: #dcebd8;
+  --green: #2f7a3a;
+  --green-bright: #3f8a4a;
+  --green-strong: #cfe3c9;
+  --green-line: #b7d3b0;
+  --green-line-2: #a9c9a2;
+  --green-line-3: #8fbb88;
+  --green-line-4: #a3c69d;
+  --green-line-5: #8fbb88;
+  --green-line-6: #9ec493;
+  --green-bg: #e9f4e6;
+  --green-bg-2: #dcecd7;
+  --green-bg-3: #f1f7ee;
+  --green-bg-4: #e2efdd;
+  --green-bg-5: #e9f1e4;
+  --green-bg-6: #e6f0e1;
+  --green-bg-7: #e0edd9;
+  --green-bg-8: #e6eee2;
+  --green-tag: #d9ecd4;
+  --green-text: #1f4a24;
+  --green-text-2: #1c3f22;
+  --green-text-3: #2c5a30;
+  --green-text-4: #24512a;
+  --green-text-5: #24512a;
+  /* Status colors */
+  --red: #b04747;
+  --red-bg: #f7e4e4;
+  --red-bright: #b04040;
+  --red-bright-2: #a83838;
+  --red-soft: #b06060;
+  --yellow: #7a6410;
+  --yellow-bright: #7a6410;
+  --yellow-bright-2: #6f5c0d;
+  --cyan: #2f7a5a;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: var(--bg-deep);
+  color: var(--text);
+  font-family: "Sora", system-ui, sans-serif;
+  font-size: 13px;
+  overflow: hidden;
+}
+/* Base reset must live in the base layer: unlayered CSS beats Tailwind's
+   utilities, which silently killed every color/background class on buttons. */
+@layer base {
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+}
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#2a2f2a;border-radius:8px}
+::-webkit-scrollbar-track{background:#0c0d0d}
+:root[data-theme="light"] ::-webkit-scrollbar-thumb { background: #c3ccc0; }
+:root[data-theme="light"] ::-webkit-scrollbar-track { background: #eef1ec; }
+
+/* Monaco current execution line */
+.moth-current-line { background: rgba(95, 174, 82, 0.12) !important; }
+.moth-current-line-margin { background: rgba(95, 174, 82, 0.18) !important; border-left: 2px solid var(--accent); }
+.moth-current-glyph { background: var(--accent); width: 8px !important; height: 8px !important; border-radius: 50%; margin-left: 5px; margin-top: 6px; }
+.moth-breakpoint-glyph { background: var(--red); width: 9px !important; height: 9px !important; border-radius: 50%; margin-left: 5px; margin-top: 6px; box-shadow: 0 0 0 2px rgba(200,107,107,0.18); }
+/* Faint dot shown while the pointer is over an empty breakpoint cell. */
+.moth-breakpoint-hint { background: var(--red); opacity: 0.32; width: 9px !important; height: 9px !important; border-radius: 50%; margin-left: 5px; margin-top: 6px; box-shadow: 0 0 0 3px rgba(200,107,107,0.12); }
+.monaco-editor .margin-view-overlays .cgmr { cursor: pointer; }
+.moth-search-hit { background: rgba(215, 196, 107, 0.28); outline: 1px solid rgba(215,196,107,0.35); border-radius: 2px; }
+
+/* Register/memory changed-value flash (amber = changed, green stays for active/PC) */
+@keyframes moth-value-flash {
+  0% { background: rgba(215, 196, 107, 0.38); }
+  100% { background: transparent; }
+}
+.moth-value-flash { animation: moth-value-flash 0.9s ease-out; border-radius: 3px; }

@@ -7,13 +7,14 @@ name = "moth-mips"
 version = "0.1.0"
 description = "A MIPS assembler and step debugger that shows the machine word behind every line."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = []
 
 [project.scripts]
 moth = "moth.cli:main"
+moth-desktop = "moth.desktop:main"
 
 [project.optional-dependencies]
 dev = [
@@ -21,7 +22,8 @@ dev = [
     "ruff>=0.6",
 ]
 ui = [
-    "PySide6>=6.7",
+    "pywebview[pyside6]>=5; sys_platform == 'linux'",
+    "pywebview>=5; sys_platform != 'linux'",
 ]
 
 [tool.setuptools.packages.find]
@@ -37,7 +39,11 @@ addopts = "-q"
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# PyInstaller injects Analysis/PYZ/EXE/COLLECT when executing the spec.
+"moth.spec" = ["F821"]

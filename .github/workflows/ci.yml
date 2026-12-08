@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,66 +15,152 @@ concurrency:
 
 env:
   PYTHONUTF8: "1"
+  UV_CACHE_DIR: ${{ github.workspace }}/.uv-cache
 
 jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
-          python-version: "3.12"
-          cache: pip
-      - name: Install
-        run: python -m pip install -e ".[dev]"
-      - name: Test
-        run: python -m pytest --ignore=tests/test_ui.py
-
-  ui:
-    name: ui (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    env:
-      QT_QPA_PLATFORM: offscreen
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - name: Install Qt system libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1
-      - name: Install
-        run: python -m pip install -e ".[dev,ui]"
-      - name: Test UI
-        run: python -m pytest tests/test_ui.py -rs
+          path: .uv-cache
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
+      - uses: jdx/mise-action@v5
+      - run: mise run setup
+      - run: mise run test
 
   lint:
     name: lint
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
-          python-version: "3.12"
-          cache: pip
-      - name: Install
-        run: python -m pip install -e ".[dev]"
-      - name: Ruff check
-        run: ruff check .
-      - name: Ruff format
-        run: ruff format --check .
+          path: .uv-cache
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
+      - uses: jdx/mise-action@v5
+      - run: mise run setup
+      - run: mise run lint
+
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: .uv-cache
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
+      - uses: jdx/mise-action@v5
+      - run: mise run setup
+      - run: mise run web
+
+  desktop:
+    name: desktop (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: .uv-cache
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
+      - uses: jdx/mise-action@v5
+      - run: mise run setup
+      - run: mise run setup:system
+      - name: Desktop smoke test
+        timeout-minutes: 5
+        env:
+          PYWEBVIEW_GUI: qt
+          QT_QPA_PLATFORM: offscreen
+          QTWEBENGINE_CHROMIUM_FLAGS: "--no-sandbox --disable-gpu"
+        run: mise run smoke
+
+  package-linux:
+    name: package (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: .uv-cache
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
+      - uses: jdx/mise-action@v5
+      - run: mise run setup
+      - run: mise run setup:system
+      - name: Build executable
+        run: mise run package
+      - name: Executable smoke test
+        timeout-minutes: 5
+        env:
+          PYWEBVIEW_GUI: qt
+          QT_QPA_PLATFORM: offscreen
+          QTWEBENGINE_CHROMIUM_FLAGS: "--no-sandbox --disable-gpu"
+        run: ./dist/MothIDE/MothIDE --smoke-test
+
+  package:
+    name: package (windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--disable-gpu --no-sandbox"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: .uv-cache
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
+      - uses: jdx/mise-action@v5
+      - run: mise run setup
+      - name: Source smoke test
+        timeout-minutes: 5
+        run: mise run smoke
+      - name: Build executable
+        run: mise run package
+      - name: Check packaged files
+        shell: pwsh
+        run: |
+          $required = @(
+            "dist/MothIDE/MothIDE.exe",
+            "dist/MothIDE/_internal/web/dist/index.html"
+          )
+          foreach ($path in $required) {
+            if (-not (Test-Path $path)) { throw "Missing packaged file: $path" }
+          }
+      - name: Executable smoke test
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $proc = Start-Process -FilePath "dist/MothIDE/MothIDE.exe" -ArgumentList "--smoke-test" -PassThru
+          if (-not $proc.WaitForExit(120000)) {
+            Stop-Process -Id $proc.Id -Force
+            throw "MothIDE.exe --smoke-test timed out"
+          }
+          if ($proc.ExitCode -ne 0) {
+            throw "MothIDE.exe --smoke-test failed with exit code $($proc.ExitCode)"
+          }
+      - name: Zip executable
+        shell: pwsh
+        run: Compress-Archive -Path "dist/MothIDE" -DestinationPath "dist/MothIDE-windows.zip" -Force
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MothIDE-windows
+          path: dist/MothIDE-windows.zip
+          if-no-files-found: error
+          retention-days: 7
