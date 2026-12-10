@@ -83,8 +83,7 @@ export function EditorPanel() {
           <div className="h-full w-full flex items-center justify-center bg-[var(--bg)]">
             <div className="text-center select-none">
               <div className="text-[28px] font-semibold tracking-[0.08em] text-[var(--line-dim-2)] mb-3">MOTH</div>
-              <div className="text-[13px] text-[var(--muted)]">Open a file from the Explorer to start editing</div>
-              <div className="text-[12px] text-[var(--muted-2)] mt-2">Ctrl+` to toggle terminal</div>
+              <div className="text-[13px] text-[var(--muted)]">No file open</div>
             </div>
           </div>
         )}

@@ -13,7 +13,7 @@ export function StatusBar() {
 
   const problemTitle =
     lintErrors.length === 0
-      ? 'No problems found by the assembler'
+      ? 'No problems'
       : lintErrors.map((error) => `Line ${error.line}: ${error.message}`).join('\n')
 
   return (

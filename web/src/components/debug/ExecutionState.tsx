@@ -25,7 +25,7 @@ export function ExecutionState() {
   return (
     <div className="px-3 pt-2.5 pb-3 border-b border-[var(--line)]">
       <div className="flex flex-wrap gap-1.5">
-        {chip('PC', formatHex(pc), { accent: true, title: 'Program Counter' })}
+        {chip('PC', formatHex(pc), { accent: true, title: 'Program counter' })}
         {chip('INSTR', currentInstruction, { grow: true, title: currentInstruction })}
         {chip('LINE', currentLine ? String(currentLine) : '-')}
         {chip('STEP', String(stepIndex))}

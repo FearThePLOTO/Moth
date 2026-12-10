@@ -14,9 +14,7 @@ export function MachineCodePanel() {
         <span className="text-[10px] text-[var(--muted-4)]">{instructions.length} instructions</span>
       </div>
       {instructions.length === 0 ? (
-        <div className="text-[11px] text-[var(--muted-2)] py-2">
-          Assemble a program (Ctrl+Shift+A) to see the machine word behind every line.
-        </div>
+        <></>
       ) : (
         <div className="max-h-[220px] overflow-auto border border-[var(--line)] rounded-md">
           <table className="w-full text-[11px] mono">

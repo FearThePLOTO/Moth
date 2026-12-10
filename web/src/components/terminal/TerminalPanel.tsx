@@ -44,10 +44,10 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
   const debugLines = lines.filter((line) => isTrace(line) || isDebugEvent(line))
   const visible =
     tab === 'DEBUG CONSOLE'
-      ? (debugLines.length ? debugLines : ['Run or step the program to see the execution trace.'])
+      ? debugLines
       : tab === 'PROBLEMS'
         ? []
-        : (terminalLines.length ? terminalLines : ['Program output appears here.'])
+        : terminalLines
 
   const copyPanel = () => {
     const text =
@@ -57,12 +57,10 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
           ? debugLines.join('\n')
           : terminalLines.join('\n')
     if (!text) {
-      setStatusMessage(`Nothing to copy in ${tab}.`)
+      setStatusMessage('Nothing to copy')
       return
     }
     try { void navigator.clipboard?.writeText(text) } catch { /* clipboard unavailable */ }
-    setStatusMessage(`Copied ${tab} content.`)
-    window.setTimeout(() => setStatusMessage(null), 1800)
   }
 
   return (
@@ -120,7 +118,7 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
               </button>
             ))
           ) : (
-            <div className="text-[var(--muted)]">No problems detected.</div>
+            <></>
           )
         ) : (
           visible.map((line, i) => {
@@ -148,7 +146,7 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
             autoFocus
             value={pendingInput}
             onChange={(e) => setPendingInput(e.target.value)}
-            placeholder="Type a value, then Enter"
+            placeholder="Value"
             className="flex-1 min-w-0 mono text-[12px] bg-transparent text-[var(--text)] placeholder:text-[var(--muted-3)] focus:outline-none"
           />
           <button

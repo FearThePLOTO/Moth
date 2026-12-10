@@ -271,11 +271,7 @@ export function Explorer({ width }: { width?: number }) {
         )}
         {displayTree.length === 0 && (
           <div className="px-3 py-6 text-center text-[11px] leading-5 text-[var(--muted-2)]">
-            No files yet.
-            <br />
-            Open a file (Ctrl+O)
-            <br />
-            or a project folder (Ctrl+Shift+O).
+            No files yet
           </div>
         )}
       </div>

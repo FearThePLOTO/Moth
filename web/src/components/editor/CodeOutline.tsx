@@ -49,7 +49,7 @@ export function CodeOutline() {
                 <button
                   key={`${sym.line}-${sym.label}-${i}`}
                   onClick={() => requestReveal(fileName, sym.line)}
-                  title={`${sym.label} — line ${sym.line} (${sym.section})`}
+                  title={`${sym.label}: line ${sym.line} (${sym.section})`}
                   className="w-full flex items-center gap-2 px-3 py-[5px] text-left hover:bg-[var(--hover)] group"
                 >
                   <Icon size={13} className={`shrink-0 ${kindClass[sym.kind]}`} />
