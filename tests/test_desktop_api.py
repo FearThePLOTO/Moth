@@ -874,9 +874,7 @@ def test_tail_call_keeps_only_real_frames():
 
 def test_jalr_is_rejected_at_assemble():
     api = MothApi()
-    result = json.loads(
-        api.assemble("        .text\nmain:\n        jalr $t9\n")
-    )
+    result = json.loads(api.assemble("        .text\nmain:\n        jalr $t9\n"))
     assert result["errors"]
     assert result["instructions"] == []
 
@@ -884,9 +882,7 @@ def test_jalr_is_rejected_at_assemble():
 def test_space_zero_rows_visible_in_snapshot():
     api = MothApi()
     result = json.loads(
-        api.assemble(
-            ".data\nbuf: .space 64\n.text\nmain:\n    li $v0, 10\n    syscall\n"
-        )
+        api.assemble(".data\nbuf: .space 64\n.text\nmain:\n    li $v0, 10\n    syscall\n")
     )
     assert result["errors"] == []
 
@@ -913,7 +909,5 @@ def test_space_truncation_flag_and_row_budget():
     )
     assert big["errors"] == []
     assert big["state"]["memoryTruncated"] is True
-    reserved = [
-        r for r in big["state"]["memory"] if 0x10010000 <= r["address"] < 0x10010000 + 4096
-    ]
+    reserved = [r for r in big["state"]["memory"] if 0x10010000 <= r["address"] < 0x10010000 + 4096]
     assert len(reserved) == 512
