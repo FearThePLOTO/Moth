@@ -37,7 +37,7 @@ function wordLE(bytes: number[]): number {
 
 function formatWord(bytes: number[], format: ValueFormat): string {
   const w = wordLE(bytes)
-  if (format === 'dec') return (w >>> 0).toString(10)
+  if (format === 'dec') return (w | 0).toString(10)
   if (format === 'bin') return w.toString(2).padStart(32, '0').replace(/(.{4})/g, '$1 ').trim()
   return formatHex(w)
 }
@@ -51,12 +51,14 @@ function parseAddress(input: string): number | null {
 
 export function MemoryPanel({ format }: { format: ValueFormat }) {
   const memory = useMothStore((s) => s.memory)
+  const memoryTruncated = useMothStore((s) => s.memoryTruncated)
   const registers = useMothStore((s) => s.registers)
   const setStatusMessage = useMothStore((s) => s.setStatusMessage)
   const [segment, setSegment] = useState<SegmentId>('data')
   const [changedKeys, setChangedKeys] = useState<Set<string>>(new Set())
   const [jumpAddr, setJumpAddr] = useState('')
   const [focusAddress, setFocusAddress] = useState<number | null>(null)
+  const [followSp, setFollowSp] = useState(false)
   const prevRef = useRef<MemoryRow[] | null>(null)
   const rowRefs = useRef<Record<number, HTMLTableRowElement | null>>({})
 
@@ -112,11 +114,24 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
     rowRefs.current[nearest.address]?.scrollIntoView({ block: 'center' })
   }, [focusAddress, visibleRows])
 
+  // The nearest-row scroll above must not pass silently: when no exact
+  // row is visible (unwritten/unallocated or beyond the reserved cap),
+  // say so next to the Go button instead of implying we landed on it.
+  const focusMissing =
+    focusAddress !== null && !visibleRows.some((r) => r.address === ((focusAddress & ~3) >>> 0))
+
   const submitJump = () => {
     const addr = parseAddress(jumpAddr)
-    if (addr === null) { setStatusMessage('Enter a hex/decimal address (e.g. 0x7FFFFFFC).'); return }
+    if (addr === null) { setStatusMessage('Invalid address'); return }
     jumpTo(addr)
   }
+
+  useEffect(() => {
+    if (!followSp) return
+    const sp = registers.$sp >>> 0
+    setSegment(segmentForAddress(sp))
+    setFocusAddress((sp & ~3) >>> 0)
+  }, [followSp, registers.$sp])
 
   return (
     <div className="p-3 min-h-0 h-full flex flex-col">
@@ -129,7 +144,7 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
             title={`${s.label} segment`}
             className={`mono text-[11px] px-2 py-1 rounded border transition-colors ${
               segment === s.id
-                ? 'text-[var(--green-text-2)] font-semibold bg-[var(--green-strong)] border-[var(--green-bright)] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.5)]'
+                ? 'moth-segment-active text-[var(--green-text)] font-semibold border-[var(--green-line-3)]'
                 : 'text-[var(--muted)] bg-[var(--surface-4)] border-[var(--line-strong)] hover:text-[var(--text)] hover:bg-[var(--hover)]'
             }`}
           >
@@ -143,15 +158,24 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
             <button
               key={name}
               onClick={() => jumpTo((value ?? 0) >>> 0)}
-              title={`Jump to ${name} (${formatHex(((value ?? 0) as number) >>> 0)})`}
-              className="mono text-[10px] px-1.5 py-1 rounded border text-[var(--green-text-3)] bg-[var(--green-bg)] border-[var(--green-line-2)] hover:bg-[var(--green-bg-2)]"
+              title={`${name} (${formatHex(((value ?? 0) as number) >>> 0)})`}
+              className="mono text-[10px] px-1.5 py-1 rounded border text-[var(--green-text-3)] bg-[var(--surface-2)] border-[var(--green-line-2)] hover:bg-[var(--hover)]"
             >
               {name}
             </button>
           )
         })}
+        <button
+          type="button"
+          onClick={() => setFollowSp((v) => !v)}
+          aria-pressed={followSp}
+          title="Follow $sp"
+          className={`mono text-[10px] px-1.5 py-1 rounded border ${followSp ? 'moth-segment-active text-[var(--green-text-2)] font-semibold border-[var(--green-line-3)]' : 'text-[var(--muted)] bg-[var(--surface-2)] border-[var(--line-strong)] hover:text-[var(--text)] hover:bg-[var(--hover)]'}`}
+        >
+          Follow $sp
+        </button>
         <span className="ml-auto text-[10px] text-[var(--muted-4)]">
-          {`${visibleRows.length} rows`}
+          {`${visibleRows.length}${memoryTruncated && segment === 'data' ? '+' : ''} rows`}
         </span>
       </div>
 
@@ -164,6 +188,9 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
           className="min-w-0 flex-1 mono text-[11px] bg-[var(--surface-2)] border border-[var(--line-strong)] focus:border-[var(--green-line-3)] rounded px-2 py-1 text-[var(--text)] outline-none placeholder:text-[var(--muted-3)]"
         />
         <button onClick={submitJump} className="mono text-[11px] px-2 py-1 rounded border text-[var(--muted)] bg-[var(--surface-4)] border-[var(--line-strong)] hover:text-[var(--text)] hover:bg-[var(--hover)]">Go</button>
+        {focusMissing && focusAddress !== null && (
+          <span className="mono text-[10px] text-[var(--muted-4)] truncate">{`${formatHex(focusAddress >>> 0)} Unwritten`}</span>
+        )}
       </div>
 
       {visibleRows.length === 0 ? (
@@ -173,9 +200,9 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
           </div>
         </div>
       ) : (
-        <div className="flex-1 min-h-0 overflow-auto border border-[var(--line)] rounded-md">
+        <div className="flex-1 min-h-0 overflow-auto border border-[var(--line)] moth-card rounded-md">
           <table className="w-full text-[11px] mono">
-            <thead className="bg-[var(--surface-3)] text-[var(--muted)] sticky top-0 z-10">
+            <thead className="bg-[var(--surface-2)] text-[var(--muted)] sticky top-0 z-10">
               <tr>
                 <th className="text-left font-medium px-2 py-2 border-b border-[var(--line)]">Address</th>
                 <th className="text-left font-medium px-2 py-2 border-b border-[var(--line)]">Value ({format.toUpperCase()})</th>
@@ -191,7 +218,7 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
                   <tr
                     key={row.address}
                     ref={(el) => { rowRefs.current[row.address] = el }}
-                    className={`border-b border-[var(--line-soft)] last:border-0 hover:bg-[var(--hover)] ${focused ? 'bg-[var(--green-bg-7)] outline outline-1 outline-[var(--green-line-3)]' : ''}`}
+                    className={`border-b border-[var(--line-soft)] last:border-0 hover:bg-[var(--hover)] ${focused ? 'bg-[var(--surface-2)] outline outline-1 outline-[var(--green-line-3)]' : ''}`}
                   >
                     <td className="px-2 py-1.5 whitespace-nowrap">
                       <button

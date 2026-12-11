@@ -59,83 +59,101 @@
    --------------------------------------------------------------------- */
 :root {
   color-scheme: dark;
+  /* Pure OLED black. Emerald appears only as precise hairline dividers. */
   /* Surfaces */
-  --bg: #0a0a0a;
-  --bg-deep: #050606;
-  --panel: #101111;
-  --panel-alt: #101212;
-  --panel-2: #141616;
-  --surface: #0d0f0f;
-  --surface-2: #0f1111;
-  --surface-3: #121414;
-  --surface-4: #121515;
-  --surface-5: #161919;
-  --surface-6: #161a1a;
-  --surface-7: #1a1f1e;
-  --hover: #141717;
-  --hover-2: #1b2020;
-  --hover-3: #1d2322;
-  --hover-4: #151818;
-  --hover-5: #141a14;
-  --hover-6: #1a231b;
-  /* Lines */
-  --line: #232626;
-  --line-soft: #1a1d1d;
-  --line-strong: #2a3330;
-  --line-dim: #2a2f2a;
-  --line-dim-2: #2a2f2e;
-  --line-dark: #1c2120;
+  --bg: #000000;
+  --bg-deep: #000000;
+  --panel: #080808;
+  --panel-alt: #080808;
+  --panel-2: #070707;
+  --surface: #050505;
+  --surface-2: #030303;
+  --surface-3: #070707;
+  --surface-4: #0a0a0a;
+  --surface-5: #0c0c0c;
+  --surface-6: #0e0e0e;
+  --surface-7: #101010;
+  --hover: #0c0c0c;
+  --hover-2: #0f0f0f;
+  --hover-3: #121212;
+  --hover-4: #080808;
+  --hover-5: #07160f;
+  --hover-6: #0a1f16;
+  /* Lines: crisp 1px emerald dividers */
+  --line: #176b4a;
+  --line-soft: #176b4a;
+  --line-strong: #176b4a;
+  --line-dim: #176b4a;
+  --line-dim-2: #176b4a;
+  --line-dark: #176b4a;
   /* Text */
-  --text: #eceee9;
-  --text-1: #e6ebe7;
-  --text-2: #d7ddd9;
-  --text-soft: #cfd6d1;
-  --text-soft-2: #c7cfca;
-  --muted: #8ea097;
-  --muted-2: #6f7b77;
-  --muted-3: #55605c;
-  --muted-4: #7f8a86;
-  --muted-5: #4a5552;
-  --muted-6: #5f6a66;
-  --green-muted: #8da394;
-  --green-muted-2: #9db8a4;
-  --green-muted-3: #5f7a63;
-  /* Greens */
-  --accent: #5fae52;
-  --accent-soft: #2a3a2a;
-  --green: #6fbe63;
-  --green-bright: #7fd06f;
-  --green-strong: #2f6a3a;
-  --green-line: #2d3f2c;
-  --green-line-2: #2f4a30;
-  --green-line-3: #3f6a45;
-  --green-line-4: #3a4a3a;
-  --green-line-5: #3a5a3a;
-  --green-line-6: #3a5a2a;
-  --green-bg: #121a13;
-  --green-bg-2: #182418;
-  --green-bg-3: #0e130e;
-  --green-bg-4: #1a2f1a;
-  --green-bg-5: #1a241b;
-  --green-bg-6: #162118;
-  --green-bg-7: #162318;
-  --green-bg-8: #1f2a22;
-  --green-tag: #1a3a22;
-  --green-text: #d7ffe0;
-  --green-text-2: #eaffea;
-  --green-text-3: #bfe8b5;
-  --green-text-4: #cfe8c9;
-  --green-text-5: #eaf4e6;
+  --text: #e5e5e5;
+  --text-1: #dedede;
+  --text-2: #d5d5d5;
+  --text-soft: #b0b0b0;
+  --text-soft-2: #a0a0a0;
+  --muted: #a0a0a0;
+  --muted-2: #707070;
+  --muted-3: #5a5a5a;
+  --muted-4: #8a8a8a;
+  --muted-5: #4a4a4a;
+  --muted-6: #666666;
+  --green-muted: #8f9c95;
+  --green-muted-2: #a3ada8;
+  --green-muted-3: #617069;
+  /* Emerald shades. #0A281B is the deep selected surface. */
+  --accent: #16c878;
+  --accent-soft: #0a281b;
+  --green: #16c878;
+  --green-bright: #20e68b;
+  --green-neon: #35ff9b;
+  --green-soft: #63e6a6;
+  --green-dark: #087a48;
+  --green-strong: #0a281b;
+  --green-line: #176b4a;
+  --green-line-2: #176b4a;
+  --green-line-3: #176b4a;
+  --green-line-4: #176b4a;
+  --green-line-5: #176b4a;
+  --green-line-6: #176b4a;
+  --green-bg: #071a11;
+  --green-bg-2: #0e3322;
+  --green-bg-3: #050f0a;
+  --green-bg-4: #0a281b;
+  --green-bg-5: #0b2417;
+  --green-bg-6: #08160e;
+  --green-bg-7: #091a11;
+  --green-bg-8: #0e2a1c;
+  --green-tag: #0a281b;
+  --green-text: #63e6a6;
+  --green-text-2: #20e68b;
+  --green-text-3: #7eebbe;
+  --green-text-4: #9bf4ce;
+  --green-text-5: #c8fae2;
   /* Status colors */
-  --red: #c86b6b;
-  --red-bg: #3a2222;
-  --red-bright: #ff9a8a;
-  --red-bright-2: #ffc0b5;
+  --red: #d96c6c;
+  --red-bg: #2a1414;
+  --red-bright: #ff8a8a;
+  --red-bright-2: #ffb3b3;
   --red-soft: #e0a0a0;
-  --yellow: #d7c46b;
-  --yellow-bright: #e8d78a;
-  --yellow-bright-2: #ffe9a8;
-  --cyan: #8ecf9b;
+  --yellow: #d5b96b;
+  --yellow-bright: #e8d36b;
+  --yellow-bright-2: #f0df9a;
+  /* Register values */
+  --cyan: #19b9b2;
+  --cyan-dim: #0f6e6a;
+  /* No lighting effects: boundaries come from the dividers alone. */
+  --glow-sm: none;
+  --glow-md: none;
+  --glow-inner: none;
+  --shadow-card: none;
+  --grad-chrome: #000000;
+  --grad-panel: #050505;
+  --grad-sidebar: #050505;
+  --grad-emerald: #16c878;
+  --grad-tile: #030303;
+  --grad-file-active: #030303;
+  --grad-tab-active: #030303;
 }
 
 :root[data-theme="light"] {
@@ -182,14 +200,14 @@
   --green-muted-2: #4f6a55;
   --green-muted-3: #4f6a55;
   /* Greens */
-  --accent: #2b6f35;
-  --accent-soft: #dcebd8;
-  --green: #2f7a3a;
-  --green-bright: #3f8a4a;
-  --green-strong: #cfe3c9;
-  --green-line: #b7d3b0;
-  --green-line-2: #a9c9a2;
-  --green-line-3: #8fbb88;
+  --accent: #0e7a48;
+  --accent-soft: #d7f2e4;
+  --green: #0e7a48;
+  --green-bright: #0c6b3f;
+  --green-strong: #d7f2e4;
+  --green-line: #bfe3d0;
+  --green-line-2: #a9d9bf;
+  --green-line-3: #8ccfae;
   --green-line-4: #a3c69d;
   --green-line-5: #8fbb88;
   --green-line-6: #9ec493;
@@ -207,6 +225,21 @@
   --green-text-3: #2c5a30;
   --green-text-4: #24512a;
   --green-text-5: #24512a;
+  --green-neon: #0a7a45;
+  --green-soft: #16a25f;
+  --green-dark: #0a5c36;
+  /* Lighting and depth (light) */
+  --glow-sm: 0 0 0 rgba(0, 0, 0, 0);
+  --glow-md: 0 0 0 rgba(0, 0, 0, 0);
+  --glow-inner: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --shadow-card: 0 8px 22px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --grad-chrome: linear-gradient(180deg, #ffffff 0%, #f7f8f5 65%, #eef1ec 100%);
+  --grad-panel: linear-gradient(145deg, #ffffff 0%, #f7f8f5 55%, #eef1ec 100%);
+  --grad-sidebar: linear-gradient(180deg, #ffffff 0%, #f7f8f5 40%, #eef1ec 100%);
+  --grad-emerald: linear-gradient(180deg, #20e68b 0%, #16c878 46%, #0e9a5c 100%);
+  --grad-tile: linear-gradient(145deg, #e2f8ec 0%, #d7f2e4 60%, #c9ebd8 100%);
+  --grad-file-active: linear-gradient(90deg, rgba(22, 200, 120, 0.20) 0%, rgba(215, 242, 228, 0.95) 45%, rgba(215, 242, 228, 0.55) 100%);
+  --grad-tab-active: linear-gradient(180deg, #ffffff 0%, #f7f8f5 100%);
   /* Status colors */
   --red: #b04747;
   --red-bg: #f7e4e4;
@@ -216,7 +249,8 @@
   --yellow: #7a6410;
   --yellow-bright: #7a6410;
   --yellow-bright-2: #6f5c0d;
-  --cyan: #2f7a5a;
+  --cyan: #0f8a84;
+  --cyan-dim: #4f9a8f;
 }
 
 * { box-sizing: border-box; }
@@ -232,22 +266,27 @@ body {
    utilities, which silently killed every color/background class on buttons. */
 @layer base {
   button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  /* One shared transition keeps every control responsive without animating layout. */
+  button, [role="tab"], a, input, textarea, select {
+    transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease, filter 180ms ease, transform 180ms ease;
+  }
 }
-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible { outline: 1px solid var(--green-line-3); outline-offset: 2px; box-shadow: none; }
 .mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
 ::-webkit-scrollbar{width:10px;height:10px}
-::-webkit-scrollbar-thumb{background:#2a2f2a;border-radius:8px}
-::-webkit-scrollbar-track{background:#0c0d0d}
+::-webkit-scrollbar-thumb{background:#176b4a;border-radius:8px}
+::-webkit-scrollbar-thumb:hover{background:#176b4a}
+::-webkit-scrollbar-track{background:#000000}
 :root[data-theme="light"] ::-webkit-scrollbar-thumb { background: #c3ccc0; }
 :root[data-theme="light"] ::-webkit-scrollbar-track { background: #eef1ec; }
 
 /* Monaco current execution line */
-.moth-current-line { background: rgba(95, 174, 82, 0.12) !important; }
-.moth-current-line-margin { background: rgba(95, 174, 82, 0.18) !important; border-left: 2px solid var(--accent); }
+.moth-current-line { background: rgba(23, 59, 50, 0.22) !important; }
+.moth-current-line-margin { background: rgba(23, 59, 50, 0.40) !important; border-left: 2px solid var(--green-line-3); }
 .moth-current-glyph { background: var(--accent); width: 8px !important; height: 8px !important; border-radius: 50%; margin-left: 5px; margin-top: 6px; }
-.moth-breakpoint-glyph { background: var(--red); width: 9px !important; height: 9px !important; border-radius: 50%; margin-left: 5px; margin-top: 6px; box-shadow: 0 0 0 2px rgba(200,107,107,0.18); }
+.moth-breakpoint-glyph { background: var(--red); width: 9px !important; height: 9px !important; border-radius: 50%; margin-left: 5px; margin-top: 6px; }
 /* Faint dot shown while the pointer is over an empty breakpoint cell. */
-.moth-breakpoint-hint { background: var(--red); opacity: 0.32; width: 9px !important; height: 9px !important; border-radius: 50%; margin-left: 5px; margin-top: 6px; box-shadow: 0 0 0 3px rgba(200,107,107,0.12); }
+.moth-breakpoint-hint { background: var(--red); opacity: 0.32; width: 9px !important; height: 9px !important; border-radius: 50%; margin-left: 5px; margin-top: 6px; }
 .monaco-editor .margin-view-overlays .cgmr { cursor: pointer; }
 .moth-search-hit { background: rgba(215, 196, 107, 0.28); outline: 1px solid rgba(215,196,107,0.35); border-radius: 2px; }
 
@@ -257,3 +296,57 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   100% { background: transparent; }
 }
 .moth-value-flash { animation: moth-value-flash 0.9s ease-out; border-radius: 3px; }
+
+/* ------------------------------------------------------------------ */
+/* Precise black surfaces + crisp emerald dividers                     */
+/* ------------------------------------------------------------------ */
+.moth-header, .moth-toolbar { background: var(--grad-chrome); }
+.moth-panel { background: var(--grad-panel); }
+.moth-sidebar { background: var(--grad-sidebar); }
+
+.moth-active-tile {
+  position: relative;
+  background: var(--grad-tile);
+  border-color: var(--green-line-3);
+  box-shadow: none;
+}
+/* One thin rail marks the active nav item; the icon stays the only color. */
+.moth-active-tile::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2px;
+  height: 22px;
+  border-radius: 0 2px 2px 0;
+  background: var(--green-line-3);
+}
+.moth-segment-active {
+  background: var(--grad-tile);
+  box-shadow: inset 0 0 0 1px var(--green-line-3);
+}
+/* Debug panel tabs stay black; the accent is only a hairline under the active one. */
+.moth-tab-dark {
+  background: var(--surface-2);
+  box-shadow: inset 0 -1px 0 var(--green-line-3);
+}
+.moth-card { background: var(--surface-2); box-shadow: none; }
+.moth-file-active {
+  background: var(--grad-file-active);
+  box-shadow: inset 2px 0 0 var(--green-line-3);
+}
+.moth-tab-active {
+  background: var(--grad-tab-active);
+  box-shadow: inset 0 1px 0 var(--green-line-3);
+}
+.moth-row-active {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.moth-emerald-hover:hover:not(:disabled) {
+  border-color: var(--green-line-3);
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  button, [role="tab"], a, input, textarea, select { transition: none; }
+}

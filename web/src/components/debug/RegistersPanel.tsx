@@ -38,10 +38,20 @@ const groups: { id: string; label: string; items: RegItem[] }[] = [
     { name: '$sp', meaning: 'stack pointer' },
     { name: '$ra', meaning: 'return address' },
   ] },
+  { id: 'globals', label: 'Globals / Kernel', items: [
+    { name: '$gp', meaning: 'global pointer' },
+    { name: '$fp', meaning: 'frame pointer' },
+    { name: '$k0', meaning: 'kernel 0' },
+    { name: '$k1', meaning: 'kernel 1' },
+  ] },
+  { id: 'hilo', label: 'Hi / Lo', items: [
+    { name: '$hi', meaning: 'multiply high' },
+    { name: '$lo', meaning: 'multiply low' },
+  ] },
 ]
 
 function formatValue(v: number, format: ValueFormat): string {
-  if (format === 'dec') return (v >>> 0).toString(10)
+  if (format === 'dec') return (v | 0).toString(10)
   if (format === 'bin') return (v >>> 0).toString(2).padStart(32, '0').replace(/(.{4})/g, '$1 ').trim()
   return formatHex(v)
 }
@@ -50,6 +60,7 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
   const registers = useMothStore((s) => s.registers)
   const changedRegs = useMothStore((s) => s.changedRegs)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [hideZero, setHideZero] = useState(false)
 
   const copyValue = (value: number) => {
     const text = formatValue(value, format)
@@ -67,7 +78,7 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
       <button
         key={item.name}
         onClick={() => copyValue(value)}
-        title={`${item.name}: ${item.meaning}, hex ${formatHex(value)}, dec ${value >>> 0} (click to copy)`}
+        title={`${item.name}: ${item.meaning}, hex ${formatHex(value)}, dec ${value | 0}`}
         className={`w-full grid grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-2 px-2 py-[5px] rounded text-left hover:bg-[var(--hover)] ${
           changed ? 'bg-[rgba(215,196,107,0.07)] shadow-[inset_2px_0_0_var(--yellow)]' : ''
         }`}
@@ -77,7 +88,7 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
         <span
           key={`${item.name}-${value}-${format}`}
           className={`mono tabular-nums text-right ${format === 'bin' ? 'text-[10px]' : 'text-[11px]'} ${
-            changed ? 'text-[var(--yellow-bright)] moth-value-flash px-0.5' : isZero ? 'text-[var(--muted-2)]' : 'text-[var(--text-1)]'
+            changed ? 'text-[var(--yellow-bright)] moth-value-flash px-0.5' : isZero ? 'text-[var(--muted-2)]' : 'text-[var(--cyan)]'
           }`}
         >
           {formatValue(value, format)}
@@ -92,7 +103,7 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
       <button
         onClick={() => copyValue(registers.PC)}
         title="Program counter"
-        className="mx-3 mt-3 mb-1 flex items-center justify-between gap-2 rounded-md border border-[var(--green-line)] bg-[var(--green-bg)] px-2.5 py-2 text-left hover:bg-[var(--green-bg-6)] shrink-0"
+        className="mx-3 mt-3 mb-1 flex items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 py-2 text-left hover:bg-[var(--hover)] shrink-0"
       >
         <span className="flex items-center gap-2 min-w-0">
           <span className={`w-2 h-2 rounded-full shrink-0 ${pcChanged ? 'bg-[var(--yellow)]' : 'bg-[var(--accent)]'}`} />
@@ -101,21 +112,34 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
         </span>
         <span
           key={`PC-${registers.PC}-${format}`}
-          className={`mono tabular-nums text-[12px] ${pcChanged ? 'text-[var(--yellow-bright)] moth-value-flash px-0.5' : 'text-[var(--text-1)]'}`}
+          className={`mono tabular-nums text-[12px] ${pcChanged ? 'text-[var(--yellow-bright)] moth-value-flash px-0.5' : 'text-[var(--cyan)]'}`}
         >
           {formatValue(registers.PC, format)}
         </span>
       </button>
 
-      <div className="px-3 py-1 text-[10px] text-[var(--muted)] shrink-0">
-        {changedNonPc ? `${changedNonPc} register${changedNonPc === 1 ? '' : 's'} changed:` : 'No changes yet'}
-        {changedNonPc > 0 && <span className="text-[var(--yellow-bright)]"> {changedRegs.filter((r) => r !== 'PC').join(' ')}</span>}
+      <div className="px-3 py-1 text-[10px] text-[var(--muted)] shrink-0 flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate">
+          {changedNonPc ? `${changedNonPc} register${changedNonPc === 1 ? '' : 's'} changed:` : 'No changes yet'}
+          {changedNonPc > 0 && <span className="text-[var(--yellow-bright)]"> {changedRegs.filter((r) => r !== 'PC').join(' ')}</span>}
+        </span>
+        <button
+          type="button"
+          onClick={() => setHideZero((v) => !v)}
+          aria-pressed={hideZero}
+          title="Hide zero registers"
+          className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] ${hideZero ? 'moth-segment-active text-[var(--green-text-2)] font-semibold border-[var(--green-line-3)]' : 'text-[var(--muted)] bg-[var(--surface-2)] border-[var(--line-strong)] hover:text-[var(--text)] hover:bg-[var(--hover)]'}`}
+        >
+          Hide zero
+        </button>
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2">
         {groups.map((g) => {
           const isCollapsed = !!collapsed[g.id]
           const nonZero = g.items.filter((i) => registers[i.name] !== 0).length
+          const visibleItems = hideZero ? g.items.filter((i) => registers[i.name] !== 0) : g.items
+          if (hideZero && visibleItems.length === 0) return null
           return (
             <div key={g.id} className="mb-1">
               <button
@@ -126,10 +150,10 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
                 {isCollapsed ? <ChevronRight size={13} className="text-[var(--muted)]" /> : <ChevronDown size={13} className="text-[var(--muted)]" />}
                 <span className="text-[10px] tracking-[0.1em] text-[var(--muted)]">{g.label}</span>
                 {nonZero > 0 && (
-                  <span className="ml-auto text-[9px] mono rounded-full bg-[var(--green-bg-5)] text-[var(--accent)] px-1.5 py-px">{nonZero} nonzero</span>
+                  <span className="ml-auto text-[9px] mono rounded-full bg-[var(--surface-2)] text-[var(--accent)] px-1.5 py-px">{nonZero} nonzero</span>
                 )}
               </button>
-              {!isCollapsed && <div>{g.items.map(renderRow)}</div>}
+              {!isCollapsed && <div>{visibleItems.map(renderRow)}</div>}
             </div>
           )
         })}

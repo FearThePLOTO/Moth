@@ -17,7 +17,7 @@ export function StatusBar() {
       : lintErrors.map((error) => `Line ${error.line}: ${error.message}`).join('\n')
 
   return (
-    <footer className="h-[30px] border-t border-[var(--line)] bg-[var(--surface)] px-3 flex items-center justify-end text-[11px] text-[var(--muted)] gap-4 shrink-0">
+    <footer className="h-[30px] border-t border-[var(--line)] bg-[var(--bg-deep)] px-3 flex items-center justify-end text-[11px] text-[var(--muted)] gap-4 shrink-0">
       <div className="flex items-center gap-4 shrink-0">
         {bridgeReady && isMips && (lintErrors.length > 0 || lintingEnabled) && (
           <button

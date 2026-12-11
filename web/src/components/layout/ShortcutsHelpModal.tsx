@@ -47,11 +47,11 @@ export function ShortcutsHelpModal() {
       aria-modal="true"
       aria-label="Keyboard shortcuts"
     >
-      <div className="w-full max-w-[640px] max-h-[82vh] flex flex-col rounded-xl border border-[var(--line)] bg-[var(--panel-alt)] shadow-[0_18px_60px_rgba(0,0,0,.7)] overflow-hidden">
+      <div className="w-full max-w-[640px] max-h-[82vh] flex flex-col rounded-xl border border-[var(--line)] bg-[var(--panel-alt)] moth-panel overflow-hidden">
         <div className="flex items-center gap-2 px-4 py-3 border-b border-[var(--line)] shrink-0">
           <Keyboard size={16} className="text-[var(--accent)]" />
           <span className="text-[13px] font-semibold text-[var(--text)]">Keyboard Shortcuts</span>
-          <span className="text-[11px] text-[var(--muted)] hidden sm:inline">Press Esc to close</span>
+          <span className="text-[11px] text-[var(--muted)] hidden sm:inline">Esc to close</span>
           <button
             onClick={() => setShowShortcutsHelp(false)}
             title="Close (Esc)"
@@ -76,7 +76,7 @@ export function ShortcutsHelpModal() {
 
         <div className="flex-1 min-h-0 overflow-auto px-4 py-3">
           {groups.length === 0 && extra.length === 0 && (
-            <div className="text-[12px] text-[var(--muted)] py-4 text-center">No shortcuts match “{filter}”.</div>
+            <div className="text-[12px] text-[var(--muted)] py-4 text-center">No shortcuts match "{filter}"</div>
           )}
           {groups.map((g) => (
             <div key={g.category} className="mb-4 last:mb-1">

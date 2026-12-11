@@ -26,6 +26,7 @@ from pathlib import Path
 from moth.asm import assemble
 from moth.debugger import DEFAULT_MAX_STEPS, Debugger
 from moth.interpreter import Interpreter
+from moth.interpreter_control import find_label
 from moth.language import lint_source
 from moth.registers import REGISTER_NAME_TO_NUMBER
 from moth.state import DATA_START, STACK_START, TEXT_START, State
@@ -217,12 +218,15 @@ class MothApi:
                 "hi": 0,
                 "lo": 0,
                 "line": None,
+                "currentLabel": None,
+                "callStack": [],
                 "output": "",
                 "halted": False,
                 "error": error,
                 "steps": 0,
                 "breakpoints": [],
                 "memory": [],
+                "memoryTruncated": False,
                 "trace": [],
                 "waitingForInput": False,
                 "inputService": None,
@@ -232,6 +236,7 @@ class MothApi:
             for name in REGISTER_ORDER
             if name in REGISTER_NAME_TO_NUMBER
         }
+        memory_rows, memory_truncated = self._memory_rows(dbg)
         return {
             "status": status,
             "registers": registers,
@@ -239,12 +244,26 @@ class MothApi:
             "hi": dbg.state.hi,
             "lo": dbg.state.lo,
             "line": dbg.current_line,
+            "currentLabel": find_label(dbg.program.symbols, dbg.pc),
+            "callStack": [
+                {
+                    # The engine stores the callee, but the panel reads
+                    # top-down (current function, then its callers), so each
+                    # frame is named for the nearest label at or before the
+                    # call itself (return address minus one instruction).
+                    "label": find_label(dbg.program.symbols, frame.return_address - 4),
+                    "returnAddress": frame.return_address,
+                    "savedSp": frame.saved_sp,
+                }
+                for frame in dbg.call_stack
+            ],
             "output": dbg.output,
             "halted": dbg.halted,
             "error": error,
             "steps": steps,
             "breakpoints": sorted(dbg.breakpoints),
-            "memory": self._memory_rows(dbg),
+            "memory": memory_rows,
+            "memoryTruncated": memory_truncated,
             "trace": list(self._trace),
             "waitingForInput": self._waiting_for_input,
             "inputService": (
@@ -280,7 +299,7 @@ class MothApi:
         return service in (5, 8, 12)
 
     @staticmethod
-    def _memory_rows(dbg: Debugger) -> list[dict]:
+    def _memory_rows(dbg: Debugger) -> tuple[list[dict], bool]:
         """Rows for the .data, .text and current .stack window.
 
         .data comes from live memory, .text from the assembled instruction
@@ -311,6 +330,29 @@ class MothApi:
                 if row_addr not in by_row:
                     by_row[row_addr] = read_row(row_addr)
 
+        # Zero-filled .space reservations are sparse in program.data, so
+        # materialize visible rows for them up to a fixed budget. Typical
+        # buffers appear in full; huge ones are capped so the snapshot
+        # cannot bloat (the panel marks Go-to misses beyond the cap).
+        reserved_budget = 512
+        truncated = False
+        for start, size in getattr(dbg.program, "reservations", []):
+            if size <= 0:
+                continue
+            row_addr = start - (start % 4)
+            last = start + size - 1
+            end_row = last - (last % 4)
+            while row_addr <= end_row:
+                if row_addr not in by_row:
+                    if reserved_budget <= 0:
+                        truncated = True
+                        break
+                    by_row[row_addr] = read_row(row_addr)
+                    reserved_budget -= 1
+                row_addr += 4
+            if truncated:
+                break
+
         for instruction in dbg.program.instructions:
             row_addr = instruction.address - (instruction.address % 4)
             if row_addr not in by_row:
@@ -329,7 +371,8 @@ class MothApi:
             if row_addr not in by_row:
                 by_row[row_addr] = read_row(row_addr)
 
-        return [{"address": addr, "bytes": by_row[addr]} for addr in sorted(by_row)]
+        rows = [{"address": addr, "bytes": by_row[addr]} for addr in sorted(by_row)]
+        return rows, truncated
 
     @contextmanager
     def _tracing(self, dbg: Debugger, cancellable: bool = False) -> Iterator[None]:
@@ -461,6 +504,7 @@ class MothApi:
             if self._run_active():
                 return json.dumps(self._snapshot("running", steps=self._executed_steps))
             if not dbg.call_stack:
+                # No caller to return to: fall back to a single step.
                 with self._tracing(dbg):
                     event = dbg.step()
                 error = str(event.error) if event.error is not None else None
@@ -469,13 +513,55 @@ class MothApi:
                     return json.dumps(self._snapshot("input", None, event.steps))
                 reason, error = self._normalize(event)
                 return json.dumps(self._snapshot(reason, error, event.steps))
-            return_address = dbg.call_stack[-1].return_address
-            target_depth = len(dbg.call_stack) - 1
-            reason = "step_out"
-            steps = 0
-            error_text: str | None = None
-            with self._tracing(dbg):
+            # Run in a thread like a normal run: a callee that never returns
+            # (e.g. clobbered $ra looping) must not freeze the UI, and Stop
+            # can interrupt it between steps.
+            self._stop_requested.clear()
+            self._last_run = None
+            thread = threading.Thread(
+                target=self._execute_step_out,
+                daemon=True,
+                name="moth-step-out",
+            )
+            self._run_thread = thread
+            thread.start()
+        return json.dumps(self._snapshot("running"))
+
+    def _execute_step_out(self) -> None:
+        dbg = self._debugger
+        if dbg is None:
+            return
+        return_address = dbg.call_stack[-1].return_address
+        target_depth = len(dbg.call_stack) - 1
+        reason = "step_out"
+        steps = 0
+        error_text: str | None = None
+        stopped = False
+        # Exact-cycle detection: a legitimate loop always changes some
+        # register (its counter), so a repeated (pc, depth, registers,
+        # hi/lo) state proves the callee can never return. Windowed so a
+        # long legitimate Step Out cannot grow the set without bound.
+        seen: set[tuple] = set()
+        try:
+            with self._tracing(dbg, cancellable=True):
                 while steps < DEFAULT_MAX_STEPS:
+                    state_key = (
+                        dbg.pc,
+                        len(dbg.call_stack),
+                        dbg.state.hi,
+                        dbg.state.lo,
+                        tuple(dbg.state.read_reg(n) for n in range(32)),
+                    )
+                    if state_key in seen:
+                        reason = "error"
+                        error_text = (
+                            f"Step Out detected a repeating cycle at "
+                            f"0x{dbg.pc:08X} after {steps} steps; execution stopped safely"
+                        )
+                        break
+                    seen.add(state_key)
+                    if len(seen) > 200_000:
+                        seen.clear()
                     event = dbg.step()
                     steps += event.steps
                     if event.reason != "step":
@@ -490,12 +576,38 @@ class MothApi:
                         break
                     if dbg.pc == return_address and len(dbg.call_stack) <= target_depth:
                         break
-            if self._input_needed(dbg, error_text):
-                self._waiting_for_input = True
-                return json.dumps(self._snapshot("input", None, steps))
-            if reason == "error" and error_text and "No instruction" in error_text and dbg.pc == 0:
-                reason, error_text = "finished", None
-            return json.dumps(self._snapshot(reason, error_text, steps))
+                    if len(dbg.call_stack) < target_depth:
+                        # The frame was popped without landing on the return
+                        # address ($ra was clobbered). Stop here with the
+                        # real state instead of executing unrelated code.
+                        reason = "error"
+                        error_text = (
+                            f"Step Out lost the return address: jumped to "
+                            f"0x{dbg.pc:08X} instead of 0x{return_address:08X} "
+                            f"after {steps} steps; execution stopped safely"
+                        )
+                        break
+                else:
+                    reason = "error"
+                    error_text = (
+                        f"Step Out exceeded {DEFAULT_MAX_STEPS} steps without "
+                        f"returning to the caller; execution stopped safely"
+                    )
+        except _RunStopped:
+            stopped = True
+        except Exception as exc:  # keep last_run consistent for getState
+            reason = "error"
+            error_text = str(exc)
+        if stopped:
+            self._last_run = {"status": "stopped", "steps": steps, "error": None}
+            return
+        if self._input_needed(dbg, error_text):
+            self._waiting_for_input = True
+            self._last_run = {"status": "input", "steps": steps, "error": None}
+            return
+        if reason == "error" and error_text and "No instruction" in error_text and dbg.pc == 0:
+            reason, error_text = "finished", None
+        self._last_run = {"status": reason, "steps": steps, "error": error_text}
 
     def stepOver(self) -> str:
         with self._lock:
@@ -551,6 +663,25 @@ class MothApi:
         else:
             self._last_run = {"status": "error", "steps": self._executed_steps, "error": error_text}
 
+    def _restart_if_finished(self, dbg: Debugger) -> None:
+        """Restart a halted/failed/returned-to-zero program before a new run.
+
+        A top-level ``jr $ra`` finishes at pc=0 without setting halted, so
+        it needs the same restart treatment as a halted program; otherwise
+        the next Run executes zero instructions at address 0.
+        """
+        last = self._last_run
+        if (
+            dbg.halted
+            or (last is not None and last.get("status") == "error")
+            or (last is not None and last.get("status") == "finished" and dbg.pc == 0)
+        ):
+            saved_breakpoints = set(dbg.breakpoints)
+            dbg.reset()
+            dbg.interpreter.state.pc = self._entry
+            dbg.breakpoints.update(saved_breakpoints)
+            self._waiting_for_input = False
+
     def _start_run(self, ignore_breakpoints: bool) -> str:
         with self._lock:
             if self._debugger is None:
@@ -558,15 +689,9 @@ class MothApi:
             if self._run_active():
                 return json.dumps(self._snapshot("running", steps=self._executed_steps))
             dbg = self._debugger
-            last = self._last_run
-            if dbg.halted or (last is not None and last.get("status") == "error"):
-                # Restart finished or failed programs instead of replaying the
-                # same stop.
-                saved_breakpoints = set(dbg.breakpoints)
-                dbg.reset()
-                dbg.interpreter.state.pc = self._entry
-                dbg.breakpoints.update(saved_breakpoints)
-                self._waiting_for_input = False
+            # Restart finished or failed programs instead of replaying the
+            # same stop.
+            self._restart_if_finished(dbg)
             self._stop_requested.clear()
             self._last_run = None
             self._trace = []
@@ -597,6 +722,7 @@ class MothApi:
                 return json.dumps(self._snapshot("running", steps=self._executed_steps))
             if isinstance(line, bool) or not isinstance(line, int) or line < 1:
                 return json.dumps(self._snapshot())
+            self._restart_if_finished(dbg)
             try:
                 target_pc = dbg.address_for_line(line)
             except ValueError as exc:

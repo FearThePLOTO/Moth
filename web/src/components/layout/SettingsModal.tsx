@@ -42,11 +42,11 @@ export function SettingsModal() {
       aria-modal="true"
       aria-label="Settings"
     >
-      <div className="w-full max-w-[520px] rounded-xl border border-[var(--line)] bg-[var(--panel-alt)] shadow-[0_18px_60px_rgba(0,0,0,.7)] overflow-hidden">
+      <div className="w-full max-w-[520px] rounded-xl border border-[var(--line)] bg-[var(--panel-alt)] moth-panel overflow-hidden">
         <div className="flex items-center gap-2 px-4 py-3 border-b border-[var(--line)]">
           <Settings size={16} className="text-[var(--accent)]" />
           <span className="text-[13px] font-semibold text-[var(--text)]">Settings</span>
-          <span className="text-[11px] text-[var(--muted)] hidden sm:inline">press Esc to close</span>
+          <span className="text-[11px] text-[var(--muted)] hidden sm:inline">Esc to close</span>
           <button
             onClick={() => setShowSettings(false)}
             title="Close (Esc)"
@@ -71,7 +71,7 @@ export function SettingsModal() {
                     aria-pressed={themePreference === theme}
                     className={`px-2.5 py-1 text-[11px] ${
                       themePreference === theme
-                        ? 'bg-[var(--green-strong)] text-[var(--green-text-2)] font-medium'
+                        ? 'moth-segment-active text-[var(--green-text-2)] font-medium'
                         : 'text-[var(--muted)] hover:bg-[var(--hover)]'
                     }`}
                   >
@@ -99,7 +99,7 @@ export function SettingsModal() {
                   aria-checked={row.value}
                   aria-label={row.label}
                   className={`shrink-0 w-9 h-5 rounded-full border transition-colors relative ${
-                    row.value ? 'bg-[var(--green-strong)] border-[var(--green-bright)]' : 'bg-[var(--hover)] border-[var(--line)]'
+                    row.value ? 'moth-segment-active border-[var(--green-line-3)]' : 'bg-[var(--hover)] border-[var(--line)]'
                   }`}
                 >
                   <span

@@ -5,6 +5,12 @@
 // Promises. In a plain browser that object never exists, so every function
 // here returns null/false; the desktop shell is required.
 
+export interface BridgeCallFrame {
+  label: string | null
+  returnAddress: number
+  savedSp: number
+}
+
 export interface BridgeSnapshot {
   status: string
   registers: Record<string, number>
@@ -12,12 +18,16 @@ export interface BridgeSnapshot {
   hi: number
   lo: number
   line: number | null
+  currentLabel?: string | null
+  callStack?: BridgeCallFrame[]
   output: string
   halted: boolean
   error: string | null
   steps: number
   breakpoints: number[]
   memory: { address: number; bytes: number[] }[]
+  /** True when .space reservation rows were capped in this snapshot. */
+  memoryTruncated?: boolean
   /** One terminal line per instruction executed since the previous call. */
   trace?: string[]
   /** True when execution paused waiting for a read-syscall value. */

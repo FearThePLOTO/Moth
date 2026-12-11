@@ -9,9 +9,10 @@ import { ShortcutsHelpModal } from './components/layout/ShortcutsHelpModal'
 import { SettingsModal } from './components/layout/SettingsModal'
 import { EditorPanel } from './components/editor/EditorPanel'
 import { TerminalPanel } from './components/terminal/TerminalPanel'
-import { DebugToolbar } from './components/debug/DebugToolbar'
 import { ExecutionState } from './components/debug/ExecutionState'
 import { MachineCodePanel } from './components/debug/MachineCodePanel'
+import { CallStackPanel } from './components/debug/CallStackPanel'
+import { WaitingInput } from './components/debug/WaitingInput'
 import { RegistersPanel } from './components/debug/RegistersPanel'
 import { MemoryPanel } from './components/debug/MemoryPanel'
 import { useMothStore } from './store/useMothStore'
@@ -20,21 +21,18 @@ import { useKeyboardShortcuts } from './lib/useKeyboardShortcuts'
 import { bridgeSystemTheme, onBridgeReady } from './lib/mothBridge'
 import type { ValueFormat } from './types/moth'
 
-type RightTab = 'registers' | 'memory'
-type DragKind = 'left' | 'right' | 'terminal' | 'debug' | null
+type RightTab = 'state' | 'registers' | 'memory' | 'machinecode'
+type DragKind = 'left' | 'right' | 'terminal' | null
 
 const DEFAULT_LEFT = 240
 const DEFAULT_RIGHT = 420
 const DEFAULT_TERMINAL = 190
-const DEFAULT_DEBUG = 250
 // Minimum sizes: a panel dragged below (min - slack) snaps closed instead of
 // staying squeezed. Left min keeps Explorer/Search readable; right min keeps
 // the RUN/DEBUG toolbar on top (and the Registers/Memory tabs) presentable.
 const LEFT_MIN = 220
 const RIGHT_MIN = 320
 const TERMINAL_MIN = 130
-const DEBUG_MIN = 160
-const REGSMEM_MIN = 200
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 const LAYOUT_KEY = 'moth-layout-v1'
 
@@ -43,7 +41,7 @@ function loadLayout() {
     const raw = localStorage.getItem(LAYOUT_KEY)
     if (!raw) return null
     return JSON.parse(raw) as {
-      leftWidth: number; rightWidth: number; terminalHeight: number; debugHeight: number
+      leftWidth: number; rightWidth: number; terminalHeight: number
       rightTab?: RightTab; valueFormat?: ValueFormat
     }
   } catch { return null }
@@ -51,12 +49,13 @@ function loadLayout() {
 
 export default function App() {
   const saved = loadLayout()
-  const [tab, setTab] = useState<RightTab>(saved?.rightTab ?? 'registers')
+  const [tab, setTab] = useState<RightTab>(saved?.rightTab && ['state', 'registers', 'memory', 'machinecode'].includes(saved.rightTab) ? saved.rightTab : 'state')
   const [valueFormat, setValueFormat] = useState<ValueFormat>(saved?.valueFormat ?? 'hex')
   const [leftWidth, setLeftWidth] = useState(() => clamp(saved?.leftWidth ?? DEFAULT_LEFT, LEFT_MIN, 520))
   const [rightWidth, setRightWidth] = useState(() => clamp(saved?.rightWidth ?? DEFAULT_RIGHT, RIGHT_MIN, 760))
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
+  const [measuredPanelWidth, setMeasuredPanelWidth] = useState<number | null>(null)
   const [terminalHeight, setTerminalHeight] = useState(() => clamp(saved?.terminalHeight ?? DEFAULT_TERMINAL, TERMINAL_MIN, 520))
-  const [debugHeight, setDebugHeight] = useState(() => clamp(saved?.debugHeight ?? DEFAULT_DEBUG, DEBUG_MIN, 520))
   const showExplorer = useMothStore((s) => s.showExplorer)
   const leftView = useMothStore((s) => s.leftView)
   // Right panel is visible only if at least one of its sections is open;
@@ -68,13 +67,40 @@ export default function App() {
   const setEditorFullscreen = useMothStore((s) => s.setEditorFullscreen)
   const showShortcutsHelp = useMothStore((s) => s.showShortcutsHelp)
   const showSettings = useMothStore((s) => s.showSettings)
-  const showDebugSection = useMothStore((s) => s.showDebugSection)
-  const showRegsMemSection = useMothStore((s) => s.showRegsMemSection)
-  const toggleRegsMemSection = useMothStore((s) => s.toggleRegsMemSection)
+  const toggleRightPanel = useMothStore((s) => s.toggleRightPanel)
   const changedCount = useMothStore((s) => s.changedRegs.filter((r) => r !== 'PC').length)
-  const memoryRows = useMothStore((s) => s.memory.length)
+  const runStatus = useMothStore((s) => s.status)
+  const debugSession = useMothStore((s) => s.debugSession)
+  const panelTabRequest = useMothStore((s) => s.panelTabRequest)
   const commandRegistry = useCommandRegistry()
   useKeyboardShortcuts(commandRegistry)
+
+  // Activity-bar icons follow the tab that is actually visible.
+  useEffect(() => {
+    const group = tab === 'registers' || tab === 'memory' ? 'registers' : 'state'
+    if (useMothStore.getState().panelTab !== group) useMothStore.setState({ panelTab: group })
+  }, [tab])
+
+  useEffect(() => {
+    if (panelTabRequest) setTab(panelTabRequest.tab)
+  }, [panelTabRequest])
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  useEffect(() => {
+    const el = panelRef.current
+    if (!el) return
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width
+      if (w) setMeasuredPanelWidth(w)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [rightVisible])
 
   // Connect to the desktop bridge at launch so bridge-only commands
   // (Open File, Step Into, ...) are enabled immediately, without needing
@@ -106,11 +132,12 @@ export default function App() {
     return () => { cancelled = true }
   }, [themePreference, bridgeReady])
 
-  const drag = useRef<{ kind: DragKind; x: number; y: number; left: number; right: number; term: number; debug: number; panelH?: number }>({
-    kind: null, x: 0, y: 0, left: DEFAULT_LEFT, right: DEFAULT_RIGHT, term: DEFAULT_TERMINAL, debug: DEFAULT_DEBUG,
+  const panelRef = useRef<HTMLElement | null>(null)
+  const drag = useRef<{ kind: DragKind; x: number; y: number; left: number; right: number; term: number }>({
+    kind: null, x: 0, y: 0, left: DEFAULT_LEFT, right: DEFAULT_RIGHT, term: DEFAULT_TERMINAL,
   })
 
-  const tabs: RightTab[] = ['registers', 'memory']
+  const tabs: RightTab[] = ['state', 'registers', 'memory', 'machinecode']
   const formats: { id: ValueFormat; label: string }[] = [
     { id: 'hex', label: 'HEX' },
     { id: 'dec', label: 'DEC' },
@@ -118,9 +145,12 @@ export default function App() {
   ]
   // Tabs header adapts to the right-panel width (controlled by rightWidth state)
   // so REGISTERS/MEMORY never overlap the format selector on narrow panels.
-  const tabsCompact = rightWidth < 380
-  const tabsStacked = rightWidth < 300
-  const tabLabel = (t: RightTab) => (tabsCompact ? (t === 'registers' ? 'REGS' : 'MEM') : t.toUpperCase())
+  const effectiveRightWidth = Math.min(rightWidth, Math.max(320, viewportWidth - 48 - (showExplorer ? leftWidth : 0) - 520))
+  const tabsCompact = (measuredPanelWidth ?? effectiveRightWidth) < 380
+  const tabsStacked = (measuredPanelWidth ?? effectiveRightWidth) < 300
+  const tabLabels: Record<RightTab, string> = { state: 'STATE', registers: 'REGISTERS', memory: 'MEMORY', machinecode: 'MACHINE CODE' }
+  const tabShortLabels: Record<RightTab, string> = { state: 'STATE', registers: 'REGS', memory: 'MEM', machinecode: 'CODE' }
+  const tabLabel = (t: RightTab) => (tabsCompact ? tabShortLabels[t] : tabLabels[t])
   const formatSelector = (
     <div className="flex items-center gap-0.5 rounded-md border border-[var(--line)] bg-[var(--surface)] p-0.5 shrink-0" title="Value format">
       {formats.map((f) => (
@@ -130,7 +160,7 @@ export default function App() {
           aria-pressed={valueFormat === f.id}
           className={`mono px-1.5 py-1 rounded text-[10px] transition-colors ${
             valueFormat === f.id
-              ? 'bg-[var(--green-strong)] text-[var(--green-text-2)] font-semibold shadow-[inset_0_0_0_1px_rgba(127,208,111,0.5)]'
+              ? 'moth-segment-active text-[var(--green-text)] font-semibold'
               : 'text-[var(--muted)] hover:text-[var(--text)]'
           }`}
         >
@@ -141,8 +171,8 @@ export default function App() {
   )
 
   useEffect(() => {
-    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ leftWidth, rightWidth, terminalHeight, debugHeight, rightTab: tab, valueFormat }))
-  }, [leftWidth, rightWidth, terminalHeight, debugHeight, tab, valueFormat])
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ leftWidth, rightWidth, terminalHeight, rightTab: tab, valueFormat }))
+  }, [leftWidth, rightWidth, terminalHeight, tab, valueFormat])
 
   // Esc exits full-screen editor mode
   useEffect(() => {
@@ -175,16 +205,6 @@ export default function App() {
         if (next < TERMINAL_MIN - 30) { useMothStore.setState({ showTerminal: false }); drag.current.kind = null; document.body.style.cursor = ''; document.body.style.userSelect = ''; return }
         setTerminalHeight(clamp(next, TERMINAL_MIN, 520))
       }
-      if (drag.current.kind === 'debug') {
-        const next = drag.current.debug + (e.clientY - drag.current.y)
-        const panelH = drag.current.panelH ?? 0
-        const endDrag = () => { drag.current.kind = null; document.body.style.cursor = ''; document.body.style.userSelect = '' }
-        // Dragged far enough up: Registers/Memory covers Run & Debug (its
-        // activity-bar toggle turns off). Far enough down: vice versa.
-        if (next < DEBUG_MIN - 50) { useMothStore.setState({ showDebugSection: false }); endDrag(); return }
-        if (panelH > 0 && panelH - next < REGSMEM_MIN - 50) { useMothStore.setState({ showRegsMemSection: false }); endDrag(); return }
-        setDebugHeight(clamp(next, DEBUG_MIN, panelH > 0 ? Math.max(DEBUG_MIN, panelH - REGSMEM_MIN) : 520))
-      }
     }
     const onUp = () => { drag.current.kind = null; document.body.style.cursor = ''; document.body.style.userSelect = '' }
     window.addEventListener('mousemove', onMove)
@@ -195,8 +215,8 @@ export default function App() {
 
 
   const startDrag = (kind: DragKind) => (e: React.MouseEvent) => {
-    drag.current = { kind, x: e.clientX, y: e.clientY, left: leftWidth, right: rightWidth, term: terminalHeight, debug: debugHeight, panelH: kind === 'debug' ? (e.currentTarget.parentElement?.offsetHeight ?? 0) : 0 }
-    document.body.style.cursor = (kind === 'terminal' || kind === 'debug') ? 'row-resize' : 'col-resize'
+    drag.current = { kind, x: e.clientX, y: e.clientY, left: leftWidth, right: rightWidth, term: terminalHeight }
+    document.body.style.cursor = kind === 'terminal' ? 'row-resize' : 'col-resize'
     document.body.style.userSelect = 'none'
   }
 
@@ -204,13 +224,12 @@ export default function App() {
     if (kind === 'left') setLeftWidth(DEFAULT_LEFT)
     if (kind === 'right') setRightWidth(DEFAULT_RIGHT)
     if (kind === 'terminal') setTerminalHeight(DEFAULT_TERMINAL)
-    if (kind === 'debug') setDebugHeight(DEFAULT_DEBUG)
   }
 
   const openAndDrag = (kind: DragKind) => (e: React.MouseEvent) => {
-    if (kind === 'left') { const w = LEFT_MIN; useMothStore.setState({ showExplorer: true }); setLeftWidth(w); drag.current = { kind, x: e.clientX, y: e.clientY, left: w, right: rightWidth, term: terminalHeight, debug: debugHeight }; document.body.style.cursor = 'col-resize' }
-    if (kind === 'right') { const w = RIGHT_MIN; useMothStore.setState({ showRightPanel: true, showDebugSection: true, showRegsMemSection: true }); setRightWidth(w); drag.current = { kind, x: e.clientX, y: e.clientY, left: leftWidth, right: w, term: terminalHeight, debug: debugHeight }; document.body.style.cursor = 'col-resize' }
-    if (kind === 'terminal') { const h = Math.max(160, TERMINAL_MIN); useMothStore.setState({ showTerminal: true }); setTerminalHeight(h); drag.current = { kind, x: e.clientX, y: e.clientY, left: leftWidth, right: rightWidth, term: h, debug: debugHeight }; document.body.style.cursor = 'row-resize' }
+    if (kind === 'left') { const w = LEFT_MIN; useMothStore.setState({ showExplorer: true }); setLeftWidth(w); drag.current = { kind, x: e.clientX, y: e.clientY, left: w, right: rightWidth, term: terminalHeight }; document.body.style.cursor = 'col-resize' }
+    if (kind === 'right') { const w = RIGHT_MIN; useMothStore.setState({ showRightPanel: true, showDebugSection: true, showRegsMemSection: true }); setRightWidth(w); drag.current = { kind, x: e.clientX, y: e.clientY, left: leftWidth, right: w, term: terminalHeight }; document.body.style.cursor = 'col-resize' }
+    if (kind === 'terminal') { const h = Math.max(160, TERMINAL_MIN); useMothStore.setState({ showTerminal: true }); setTerminalHeight(h); drag.current = { kind, x: e.clientX, y: e.clientY, left: leftWidth, right: rightWidth, term: h }; document.body.style.cursor = 'row-resize' }
     document.body.style.userSelect = 'none'
   }
 
@@ -219,7 +238,7 @@ export default function App() {
     return (
       <div className="h-screen min-w-[0px] bg-[var(--bg)] text-[var(--text)] flex flex-col">
         <div className="h-full w-full overflow-hidden bg-[var(--bg)] flex flex-col">
-          <EditorPanel />
+          <EditorPanel registry={commandRegistry} />
         </div>
       </div>
     )
@@ -234,113 +253,95 @@ export default function App() {
           {showExplorer ? (
             <>
               {leftView === 'search' ? <SearchPanel width={leftWidth} /> : <Explorer width={leftWidth} />}
-              <div onMouseDown={startDrag('left')} onDoubleClick={resetSize('left')} className="group relative w-[2px] cursor-col-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize">
+              <div onMouseDown={startDrag('left')} onDoubleClick={resetSize('left')} className="group relative w-px cursor-col-resize bg-[var(--line)] hover:bg-[var(--line-strong)] active:bg-[var(--line-strong)] transition-colors shrink-0" title="Drag to resize">
                 <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
               </div>
             </>
           ) : (
-            <div onMouseDown={openAndDrag('left')} className="w-[4px] cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40 shrink-0" title="Drag to open side panel" />
+            <div onMouseDown={openAndDrag('left')} className="w-[4px] cursor-col-resize bg-transparent hover:bg-[var(--line-strong)] shrink-0" title="Drag to open side panel" />
           )}
 
           <main className="flex-1 min-w-0 flex flex-col">
             {!(showTerminal && terminalMaximized) && (
             <div className="flex-1 min-h-0 flex">
-              <EditorPanel />
+              <EditorPanel registry={commandRegistry} />
               {rightVisible ? (
                 <>
-                  <div onMouseDown={startDrag('right')} onDoubleClick={resetSize('right')} className="group relative w-[2px] cursor-col-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize">
+                  <div onMouseDown={startDrag('right')} onDoubleClick={resetSize('right')} className="group relative w-px cursor-col-resize bg-[var(--line)] hover:bg-[var(--line-strong)] active:bg-[var(--line-strong)] transition-colors shrink-0" title="Drag to resize">
                     <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
                   </div>
-                  <aside style={{ width: rightWidth }} className="min-w-0 shrink-0 border-l border-[var(--line)] bg-[var(--panel)] flex flex-col min-h-0">
-                    {showDebugSection && (
-                      <div style={{ height: showRegsMemSection ? debugHeight : undefined }} className={`${showRegsMemSection ? 'shrink-0' : 'flex-1'} min-h-0 overflow-auto flex flex-col`}>
-                        <DebugToolbar registry={commandRegistry} />
-                        <ExecutionState />
-                        <MachineCodePanel />
-                      </div>
-                    )}
+                  <aside ref={panelRef} style={{ width: effectiveRightWidth }} className="min-w-0 shrink-0 bg-[var(--panel)] moth-panel flex flex-col min-h-0">
+                    <WaitingInput />
 
-                    {showDebugSection && !showRegsMemSection && (
-                      <div
-                        onMouseDown={(e) => { useMothStore.setState({ showRegsMemSection: true }); startDrag('debug')(e) }}
-                        className="relative h-[8px] shrink-0 cursor-row-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors"
-                        title="Drag down to open Registers / Memory"
-                      >
-                        <div className="absolute inset-x-0 -inset-y-1.5" />
-                      </div>
-                    )}
-
-                    {showDebugSection && showRegsMemSection && (
-                      <div onMouseDown={startDrag('debug')} onDoubleClick={resetSize('debug')} className="group relative h-[2px] cursor-row-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize">
-                        <div className="absolute inset-x-0 -top-1.5 -bottom-1.5" />
-                      </div>
-                    )}
-
-                    {!showDebugSection && showRegsMemSection && (
-                      <div
-                        onMouseDown={(e) => { useMothStore.setState({ showDebugSection: true }); startDrag('debug')(e) }}
-                        className="relative h-[8px] shrink-0 cursor-row-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors"
-                        title="Drag up to open Run & Debug"
-                      >
-                        <div className="absolute inset-x-0 -inset-y-1.5" />
-                      </div>
-                    )}
-
-                    {showRegsMemSection && (
-                      <div className="flex-1 min-h-0 flex flex-col">
-                        <div className={`border-b border-[var(--line)] bg-[var(--panel-alt)] shrink-0 px-3 ${tabsStacked ? 'py-2 flex flex-col gap-1.5' : 'py-2 flex items-center gap-2'}`}>
-                          <div className="flex items-center gap-2 w-full min-w-0">
-                            <div role="tablist" aria-label="Registers and Memory" className="flex flex-1 min-w-0 items-center gap-0.5 rounded-md border border-[var(--line)] bg-[var(--surface)] p-0.5">
-                              {tabs.map((t) => {
-                                const active = tab === t
-                                const badge = t === 'registers' ? changedCount : memoryRows
-                                const showBadge = t === 'registers' ? changedCount > 0 : memoryRows > 0
-                                return (
-                                  <button
-                                    key={t}
-                                    role="tab"
-                                    aria-selected={active}
-                                    onClick={() => setTab(t)}
-                                    title={t === 'registers' ? (changedCount ? `Registers: ${changedCount} changed` : 'Registers') : `Memory: ${memoryRows} rows`}
-                                    className={`flex flex-1 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded px-2 py-1.5 text-[11px] tracking-[0.06em] transition-colors ${
-                                      active
-                                        ? 'bg-[var(--green-strong)] text-[var(--green-text-2)] font-semibold shadow-[inset_0_0_0_1px_rgba(127,208,111,0.5)]'
-                                        : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--hover)]'
-                                    }`}
-                                  >
-                                    <span className="min-w-0 truncate">{tabLabel(t)}</span>
-                                    {showBadge && (
-                                      <span className={`shrink-0 mono rounded-full text-[9px] leading-none px-1.5 py-[3px] ${
-                                        t === 'registers'
-                                          ? 'bg-[rgba(215,196,107,0.22)] text-[var(--yellow-bright-2)] border border-[rgba(215,196,107,0.45)]'
-                                          : active
-                                            ? 'bg-black/30 text-[var(--green-text)] border border-[rgba(255,255,255,0.18)]'
-                                            : 'bg-[var(--line-dark)] text-[var(--muted)] border border-[var(--line)]'
-                                      }`}>
-                                        {badge}
-                                      </span>
-                                    )}
-                                  </button>
-                                )
-                              })}
-                            </div>
-                            {!tabsStacked && formatSelector}
-                            <button onClick={toggleRegsMemSection} title="Close registers/memory section" className="w-7 h-7 shrink-0 rounded flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--hover)]">
-                              <X size={14} />
-                            </button>
-                          </div>
-                          {tabsStacked && (
-                            <div className="flex items-center gap-2">
-                              <span className="text-[9px] tracking-[0.08em] text-[var(--muted)]">FORMAT</span>
-                              {formatSelector}
-                            </div>
-                          )}
+                    <div className={`border-b border-[var(--line)] bg-[var(--panel-alt)] moth-toolbar shrink-0 px-3 ${tabsStacked ? 'py-2 flex flex-col gap-1.5' : 'h-10 flex items-center gap-2'}`}>
+                      <div className="flex items-center gap-2 w-full min-w-0">
+                        <div role="tablist" aria-label="Debug panel" className="flex flex-1 min-w-0 items-center gap-0.5 rounded-md border border-[var(--line)] bg-[var(--surface-2)] p-0.5">
+                          {tabs.map((t) => {
+                            const active = tab === t
+                            const badge = t === 'registers' ? changedCount : 0
+                            const showBadge = t === 'registers' && changedCount > 0
+                            const title = t === 'registers' ? (changedCount ? `Registers: ${changedCount} changed` : 'Registers') : undefined
+                            return (
+                              <button
+                                key={t}
+                                id={`right-tab-${t}`}
+                                role="tab"
+                                aria-selected={active}
+                                tabIndex={active ? 0 : -1}
+                                onClick={() => setTab(t)}
+                                onKeyDown={(e) => {
+                                  const idx = tabs.indexOf(t)
+                                  let next: RightTab | undefined
+                                  if (e.key === 'ArrowRight') next = tabs[(idx + 1) % tabs.length]
+                                  else if (e.key === 'ArrowLeft') next = tabs[(idx - 1 + tabs.length) % tabs.length]
+                                  else if (e.key === 'Home') next = tabs[0]
+                                  else if (e.key === 'End') next = tabs[tabs.length - 1]
+                                  if (next) { e.preventDefault(); setTab(next); document.getElementById(`right-tab-${next}`)?.focus() }
+                                }}
+                                title={title}
+                                className={`flex flex-1 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded px-2 py-1 text-[11px] tracking-[0.06em] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] transition-colors ${
+                                  active
+                                    ? 'moth-tab-dark text-[var(--green-text)] font-semibold'
+                                    : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--hover)]'
+                                }`}
+                              >
+                                {t === 'state' && !active && debugSession && runStatus === 'paused' && (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--green)] shrink-0" />
+                                )}
+                                <span className="min-w-0 truncate">{tabLabel(t)}</span>
+                                {showBadge && (
+                                  <span className={`shrink-0 mono rounded-full text-[9px] leading-none px-1.5 py-[3px] ${
+                                    t === 'registers'
+                                      ? 'bg-[rgba(215,196,107,0.22)] text-[var(--yellow-bright-2)] border border-[rgba(215,196,107,0.45)]'
+                                      : active
+                                        ? 'bg-black/30 text-[var(--green-text)] border border-[rgba(255,255,255,0.18)]'
+                                        : 'bg-[var(--line-dark)] text-[var(--muted)] border border-[var(--line)]'
+                                  }`}>
+                                    {badge}
+                                  </span>
+                                )}
+                              </button>
+                            )
+                          })}
                         </div>
-                        <div className="flex-1 min-h-0 overflow-hidden">
-                          {tab === 'registers' ? <RegistersPanel format={valueFormat} /> : <MemoryPanel format={valueFormat} />}
-                        </div>
+                        {(tab === 'registers' || tab === 'memory') && !tabsStacked && formatSelector}
+                        <button onClick={toggleRightPanel} className="w-7 h-7 shrink-0 rounded flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--hover)]">
+                          <X size={14} />
+                        </button>
                       </div>
-                    )}
+                      {tabsStacked && (tab === 'registers' || tab === 'memory') && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-[9px] tracking-[0.08em] text-[var(--muted)]">FORMAT</span>
+                          {formatSelector}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+                      {tab === 'state' && <div className="flex-1 min-h-0 overflow-auto"><ExecutionState /><CallStackPanel /></div>}
+                      {tab === 'registers' && <RegistersPanel format={valueFormat} />}
+                      {tab === 'memory' && <MemoryPanel format={valueFormat} />}
+                      {tab === 'machinecode' && <MachineCodePanel />}
+                    </div>
                   </aside>
                 </>
               ) : (
@@ -351,7 +352,7 @@ export default function App() {
 
             {showTerminal ? (
               <>
-                {!terminalMaximized && <div onMouseDown={startDrag('terminal')} onDoubleClick={resetSize('terminal')} className="group relative h-[2px] cursor-row-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize">
+                {!terminalMaximized && <div onMouseDown={startDrag('terminal')} onDoubleClick={resetSize('terminal')} className="group relative h-px cursor-row-resize bg-[var(--line)] hover:bg-[var(--line-strong)] active:bg-[var(--line-strong)] transition-colors shrink-0" title="Drag to resize">
                   <div className="absolute inset-x-0 -top-1.5 -bottom-1.5" />
                 </div>}
                 <TerminalPanel height={terminalHeight} maximized={terminalMaximized} />

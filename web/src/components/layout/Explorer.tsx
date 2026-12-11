@@ -199,7 +199,7 @@ export function Explorer({ width }: { width?: number }) {
           <button
             onClick={() => setFileName(name)}
             onDoubleClick={() => startRename(name)}
-            className={`w-[calc(100%-8px)] mx-1 flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left ${active ? 'bg-[var(--hover-6)] text-[var(--text)]' : 'text-[var(--text-soft-2)] hover:bg-[var(--surface-5)]'}`}
+            className={`w-[calc(100%-8px)] mx-1 flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left ${active ? 'moth-file-active text-[var(--text)]' : 'text-[var(--text-soft-2)] hover:bg-[var(--surface-5)]'}`}
             style={{ paddingLeft: 12 + depth * 12 }}
           >
             <Icon size={15} className={active ? 'text-[var(--accent)]' : 'text-[var(--green-muted)]'} />
@@ -220,7 +220,7 @@ export function Explorer({ width }: { width?: number }) {
     })
 
   return (
-    <aside style={{ width: width ?? 240 }} className="min-w-0 border-r border-[var(--line)] bg-[var(--panel)] flex flex-col h-full relative">
+    <aside style={{ width: width ?? 240 }} className="min-w-0 bg-[var(--panel)] moth-sidebar flex flex-col h-full relative">
       <div className="px-4 py-2.5 text-[11px] tracking-[0.12em] text-[var(--muted)] flex items-center justify-between">
         <span>EXPLORER</span>
         <button onClick={openProjectFolder} title="Open Project Folder (desktop)" className="p-1 rounded hover:bg-[var(--hover-2)] hover:text-[var(--text)] text-[var(--green-muted)]">
