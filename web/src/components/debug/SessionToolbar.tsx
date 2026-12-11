@@ -15,6 +15,7 @@ export function SessionToolbar({
   variant: 'tabbar' | 'floating'
 }) {
   const debugSession = useMothStore((s) => s.debugSession)
+  const status = useMothStore((s) => s.status)
 
   const renderIcon = (id: CommandId, label: string, icon: ReactNode, className = '') => {
     const cmd = registry.get(id)
@@ -35,6 +36,18 @@ export function SessionToolbar({
 
   if (variant === 'tabbar') {
     if (debugSession) return null
+    if (status === 'running') {
+      return (
+        <div className="flex items-center gap-1 shrink-0 pb-1.5 pr-1">
+          {renderIcon(
+            'run.stop',
+            'Stop',
+            <Square size={12} />,
+            'text-[var(--red-soft)] hover:text-[var(--red-bright)] hover:bg-[var(--hover)]',
+          )}
+        </div>
+      )
+    }
     return (
       <div className="flex items-center gap-1 shrink-0 pb-1.5 pr-1">
         {renderIcon(

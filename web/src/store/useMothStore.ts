@@ -750,8 +750,11 @@ export const useMothStore = create<MothState>((set, get) => ({
         await new Promise((r) => setTimeout(r, 80))
         snap = await bridgeReset()
       }
-      if (snap && snap.status !== 'running') applyBridgeSnapshot(snap, 'reset')
-      else set({ debugSession: false })
+      if (snap && snap.status !== 'running') {
+        applyBridgeSnapshot(snap, 'reset')
+        // Reset clears engine breakpoints; restore this file's breakpoints.
+        await bridgeSetBreakpoints(useMothStore.getState().breakpoints)
+      } else set({ debugSession: false })
     })()
   },
 
