@@ -252,6 +252,7 @@ def pass1(lines: list[Line]) -> Program:
     symbols: dict[str, int] = {}
     errors: list[Error] = []
     data: dict[int, int] = {}
+    reservations: list[tuple[int, int]] = []
 
     # Labels still waiting for an address
     pending: list[str] = []
@@ -381,12 +382,15 @@ def pass1(lines: list[Line]) -> Program:
                 )
 
             elif mnemonic == ".space":
+                space_start = data_address
                 data_address = process_space(
                     line,
                     data_address,
                     data,
                     errors,
                 )
+                if data_address > space_start:
+                    reservations.append((space_start, data_address - space_start))
 
             elif mnemonic == ".asciiz":
                 data_address = process_asciiz(
@@ -454,4 +458,5 @@ def pass1(lines: list[Line]) -> Program:
         symbols=symbols,
         errors=errors,
         data=data,
+        reservations=reservations,
     )

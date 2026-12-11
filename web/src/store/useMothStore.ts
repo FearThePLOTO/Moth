@@ -8,7 +8,7 @@ import {
   bridgeRunToLine, bridgeRunWithoutDebugging, bridgeSaveFile, bridgeSetBreakpoints, bridgeStepInto,
   bridgeStepOut, bridgeStepOver, bridgeStop, bridgeSubmitInput,
   getBridgeInstructions, initBridge, takeBridgeOutputDelta,
-  type BridgeInstruction, type BridgeSnapshot, type LintError,
+  type BridgeCallFrame, type BridgeInstruction, type BridgeSnapshot, type LintError,
 } from '../lib/mothBridge'
 
 export type TerminalTab = 'TERMINAL' | 'PROBLEMS' | 'DEBUG CONSOLE'
@@ -35,12 +35,18 @@ interface MothState {
   pc: number
   currentLine: number | null
   currentInstruction: string
+  currentLabel: string | null
+  callStack: BridgeCallFrame[]
+  debugSession: boolean
+  memoryTruncated: boolean
+  panelTabRequest: { tab: 'state' | 'registers'; nonce: number } | null
+  /** Icon group matching the tab actually on screen (drives the activity bar). */
+  panelTab: 'state' | 'registers'
   registers: Registers
   memory: MemoryRow[]
   consoleLines: string[]
   changedRegs: string[]
   stepIndex: number
-  cycles: number
   showExplorer: boolean
   showRightPanel: boolean
   showTerminal: boolean
@@ -107,6 +113,7 @@ interface MothState {
   setCursorPosition: (line: number, column: number) => void
   assembleBackend: () => void
   reset: () => void
+  startDebug: (forceRestart?: boolean) => void
   step: () => void
   stepInto: () => void
   stepOut: () => void
@@ -300,6 +307,8 @@ function saveWorkspaceState(s: MothState) {
 }
 
 const initialWorkspace = loadWorkspaceState()
+const initialShowDebugSection = initialWorkspace.showDebugSection ?? true
+const initialShowRegsMemSection = initialWorkspace.showDebugSection === false ? (initialWorkspace.showRegsMemSection ?? false) : false
 
 // Breakpoints belong to the source file. Save the outgoing list, load the
 // incoming one, and drop machine output that belonged to the old file.
@@ -312,7 +321,10 @@ function switchFileState(s: MothState, name: string) {
     lintErrors: [] as LintError[],
     machineCode: [],
     currentLine: null,
-    currentInstruction: '—',
+    currentInstruction: '-',
+    currentLabel: null,
+    callStack: [],
+    debugSession: false,
   }
 }
 
@@ -337,12 +349,17 @@ export const useMothStore = create<MothState>((set, get) => ({
   pc: 0x00400000,
   currentLine: null,
   currentInstruction: '—',
+  currentLabel: null,
+  callStack: [],
+  debugSession: false,
+  panelTabRequest: null,
+  panelTab: 'state',
   registers: makeInitialRegisters(),
   memory: makeInitialMemory(),
+  memoryTruncated: false,
   consoleLines: [...initialConsole],
   changedRegs: [],
   stepIndex: 0,
-  cycles: 0,
   // Startup: Explorer and the Run/Registers/Memory panel are visible, the
   // terminal stays closed until Run or a toggle opens it.
   showExplorer: initialWorkspace.showExplorer ?? true,
@@ -352,8 +369,8 @@ export const useMothStore = create<MothState>((set, get) => ({
   terminalTab: initialWorkspace.terminalTab ?? 'TERMINAL',
   breakpoints: [],
   breakpointMap: {},
-  showDebugSection: initialWorkspace.showDebugSection ?? true,
-  showRegsMemSection: initialWorkspace.showRegsMemSection ?? true,
+  showDebugSection: initialShowDebugSection,
+  showRegsMemSection: initialShowRegsMemSection,
   leftView: initialWorkspace.leftView ?? 'explorer',
   revealRequest: null,
   searchHighlight: null,
@@ -414,7 +431,7 @@ export const useMothStore = create<MothState>((set, get) => ({
       currentFilePath: s.filePaths[nextName] ?? null,
       breakpoints: breakpointMap[nextName] ?? [],
       breakpointMap,
-      machineCode: [], currentLine: null, currentInstruction: '—',
+      machineCode: [], currentLine: null, currentInstruction: '—', currentLabel: null, callStack: [], debugSession: false,
       ...diagnostics,
     }
   }),
@@ -585,7 +602,7 @@ export const useMothStore = create<MothState>((set, get) => ({
         breakpointMap: {},
         machineCode: [],
         currentLine: null,
-        currentInstruction: '—',
+        currentInstruction: '-',
         lintErrors: [],
       })
       await ensureBridgeAssembled()
@@ -653,8 +670,21 @@ export const useMothStore = create<MothState>((set, get) => ({
     void (async () => {
       if (get().status === 'finished' || get().status === 'running') return
       if (!(await ensureBridgeAssembled())) return
-      const snap = await bridgeStepOut()
-      if (snap) applyBridgeSnapshot(snap, 'step')
+      // Step Out runs on a desktop thread so a callee that never returns
+      // cannot freeze the UI; poll until it stops, then apply once.
+      useMothStore.setState({ status: 'running' })
+      let snap = await bridgeStepOut()
+      if (!snap) return
+      if (snap.status === 'running') {
+        for (let i = 0; i < 10000; i++) {
+          await new Promise((r) => setTimeout(r, 80))
+          const state = await bridgeGetState()
+          if (!state) break
+          snap = state
+          if (state.status !== 'running') break
+        }
+      }
+      applyBridgeSnapshot(snap, 'step')
     })()
   },
 
@@ -703,14 +733,45 @@ export const useMothStore = create<MothState>((set, get) => ({
   },
 
   stop: () => {
-    const { status } = get()
-    if (bridgeAvailable() && status === 'running') {
-      void bridgeStop()
+    if (!bridgeAvailable()) {
+      if (get().status === 'running' || get().status === 'paused') {
+        set({ status: 'paused', debugSession: false })
+      }
       return
     }
-    if (status === 'running' || status === 'paused') {
-      set({ status: 'paused' })
-    }
+    void (async () => {
+      if (get().status === 'running') await bridgeStop()
+      // End the session for real: reset the engine so the next Run/Debug
+      // starts from the entry point instead of resuming mid-program.
+      // Reset refuses while a run/step-out thread is still unwinding, so
+      // retry until it accepts (Stop makes the thread end promptly).
+      let snap = await bridgeReset()
+      for (let i = 0; snap && snap.status === 'running' && i < 25; i++) {
+        await new Promise((r) => setTimeout(r, 80))
+        snap = await bridgeReset()
+      }
+      if (snap && snap.status !== 'running') applyBridgeSnapshot(snap, 'reset')
+      else set({ debugSession: false })
+    })()
+  },
+
+  startDebug: (forceRestart = false) => {
+    if (!isMipsFile(get().fileName) || !bridgeAvailable()) return
+    if (get().status === 'running') return
+    void (async () => {
+      const openState = () => set({ showRightPanel: true, showDebugSection: true, showRegsMemSection: false, panelTabRequest: { tab: 'state', nonce: Date.now() } })
+      if (!forceRestart && get().debugSession) { openState(); return }
+      if (!(await ensureBridgeAssembled())) return
+      const snap = await bridgeReset()
+      if (!snap) return
+      applyBridgeSnapshot(snap, 'reset')
+      await bridgeSetBreakpoints(useMothStore.getState().breakpoints)
+      set({ debugSession: true })
+      openState()
+      const entryLine = get().currentLine
+      if (entryLine !== null && get().breakpoints.includes(entryLine)) return
+      if (get().breakpoints.length > 0) await runBridgeMode(false)
+    })()
   },
 
   submitInput: () => {
@@ -793,7 +854,7 @@ const REGISTER_KEYS: RegisterName[] = [
   '$zero', '$at', '$v0', '$v1', '$a0', '$a1', '$a2', '$a3',
   '$t0', '$t1', '$t2', '$t3', '$t4', '$t5', '$t6', '$t7',
   '$s0', '$s1', '$s2', '$s3', '$s4', '$s5', '$s6', '$s7',
-  '$t8', '$t9', '$sp', '$ra', 'PC',
+  '$t8', '$t9', '$gp', '$fp', '$k0', '$k1', '$hi', '$lo', '$sp', '$ra', 'PC',
 ]
 
 let assembledSource: string | null = null
@@ -822,6 +883,16 @@ function parseProgramInput(text: string): (number | string)[] {
 
 async function runBridgeMode(ignoreBreakpoints: boolean) {
   if (!(await ensureBridgeAssembled())) return
+  // A previous finished/error run left the engine (and STEP) at its end
+  // state; when the source is unchanged ensureBridgeAssembled skips the
+  // assemble, so reset here to count this run from the entry point.
+  const prevStatus = useMothStore.getState().status
+  if (prevStatus === 'finished' || prevStatus === 'error') {
+    const resetSnap = await bridgeReset()
+    if (resetSnap) applyBridgeSnapshot(resetSnap, 'reset')
+    // Reset clears engine breakpoints; restore the user's lines.
+    await bridgeSetBreakpoints(useMothStore.getState().breakpoints)
+  }
   useMothStore.setState({ status: 'running', showTerminal: true })
   let snap = ignoreBreakpoints ? await bridgeRunWithoutDebugging() : await bridgeRun()
   if (!snap) return
@@ -859,6 +930,9 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
       const v = snapshot.registers[k]
       if (typeof v === 'number') (nextRegs as Record<string, number>)[k] = v
     }
+    // hi/lo travel outside the registers map in the snapshot.
+    if (typeof snapshot.hi === 'number') nextRegs.$hi = snapshot.hi
+    if (typeof snapshot.lo === 'number') nextRegs.$lo = snapshot.lo
     nextRegs.PC = snapshot.pc
     const changed = REGISTER_KEYS.filter((k) => nextRegs[k] !== prev.registers[k])
     const instr =
@@ -866,6 +940,10 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
       instructions.find((i) => i.line === snapshot.line)
     const taken = snapshot.steps || 0
     const isReset = mode === 'reset' || mode === 'assemble'
+    // After finishing (or landing on an unmapped pc) there is no current
+    // source position: clear the line/instruction/label so the editor
+    // highlight, chips, and call stack do not keep showing the last one.
+    const clearPosition = snapshot.status === 'finished' || (!instr && snapshot.line == null)
     // Terminal trace: the backend reports one line per executed instruction
     // (possibly none, e.g. when the program is already finished). Only fall
     // back to the previous instruction for older backends without trace.
@@ -874,12 +952,12 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
         ? snapshot.trace
         : mode === 'reset'
           ? ['State reset.']
-          : !isReset && prev.currentInstruction !== '—'
+          : !isReset && prev.currentInstruction !== '-'
             ? [`[0x${prev.pc.toString(16).padStart(8, '0')}] ${prev.currentInstruction}`]
             : []
-    // A click on an already-finished program executes nothing: don't count it.
-    const counted =
-      snapshot.status === 'finished' ? 0 : Math.max(taken, mode === 'step' ? 1 : 0)
+    // STEP counts instructions the engine actually executed. Stepping into an
+    // already-finished program reports steps = 0, so nothing is counted twice.
+    const counted = isReset ? 0 : taken
     // Report the end of a run once, so the Debug Console has a closing event
     // even when the program exits through syscall 10 (no error snapshot).
     const finishedLine =
@@ -892,8 +970,22 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
     return {
       registers: nextRegs,
       pc: snapshot.pc,
-      currentLine: snapshot.line ?? prev.currentLine,
-      currentInstruction: instr ? instr.text : prev.currentInstruction,
+      currentLine: clearPosition ? null : (snapshot.line ?? prev.currentLine),
+      currentInstruction: clearPosition ? '—' : (instr ? instr.text : prev.currentInstruction),
+      currentLabel: clearPosition ? null : (snapshot.currentLabel ?? null),
+      callStack: snapshot.callStack ?? [],
+      // A plain Run that stops (breakpoint/input/error) becomes a debug
+      // session so the floating step controls appear; finishing or an
+      // explicit reset ends it.
+      debugSession:
+        snapshot.status === 'finished' || mode === 'reset'
+          ? false
+          : mode === 'run' &&
+              ['breakpoint', 'step', 'step_over', 'step_out', 'input', 'paused', 'stopped', 'error'].includes(
+                snapshot.status,
+              )
+            ? true
+            : prev.debugSession,
       memory: snapshot.memory.length
         ? snapshot.memory.map((r) => ({
             address: r.address,
@@ -901,10 +993,10 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
             ascii: String.fromCharCode(...r.bytes),
           }))
         : prev.memory,
+      memoryTruncated: !!snapshot.memoryTruncated,
       consoleLines: [...prev.consoleLines, ...trace, ...outLines, ...errLines, ...finishedLine],
-      changedRegs: changed,
+      changedRegs: isReset ? [] : changed,
       stepIndex: isReset ? 0 : prev.stepIndex + counted,
-      cycles: isReset ? 0 : prev.cycles + counted,
       status: bridgeRunStatus(snapshot.status),
       showTerminal: snapshot.waitingForInput ? true : prev.showTerminal,
       waitingForInput: !!snapshot.waitingForInput,
@@ -939,12 +1031,15 @@ async function ensureBridgeAssembled(): Promise<boolean> {
       // showing its registers/memory as if the broken source had run.
       registers: makeInitialRegisters(),
       memory: [],
+      memoryTruncated: false,
       pc: 0x00400000,
       currentLine: null,
-      currentInstruction: '—',
+      currentInstruction: '-',
+      currentLabel: null,
+      callStack: [],
+      debugSession: false,
       changedRegs: [],
       stepIndex: 0,
-      cycles: 0,
       waitingForInput: false,
       inputService: null,
       pendingInput: '',
@@ -964,6 +1059,10 @@ async function ensureBridgeAssembled(): Promise<boolean> {
     assembledInputsKey = null
     return false
   }
+  const reassembledMidSession =
+    assembledSource !== null &&
+    (assembledSource !== source || assembledInputsKey !== inputsKey) &&
+    useMothStore.getState().debugSession
   assembledSource = source
   assembledInputsKey = inputsKey
   useMothStore.setState((s) => ({
@@ -972,6 +1071,11 @@ async function ensureBridgeAssembled(): Promise<boolean> {
     statusMessage: null,
     // Coming back from a failed assemble, show the program output again.
     terminalTab: s.terminalTab === 'PROBLEMS' ? 'TERMINAL' : s.terminalTab,
+    // Re-assembling restarts execution from the entry point; say so instead
+    // of silently resetting a session the user was stepping through.
+    ...(reassembledMidSession
+      ? { consoleLines: [...s.consoleLines, 'Source changed; program reassembled and restarted.'] }
+      : {}),
   }))
   applyBridgeSnapshot(res.state, 'assemble')
   // One bulk call: several lines can resolve to the same address.

@@ -9,7 +9,7 @@ export type CommandId =
   | 'view.zoomIn' | 'view.zoomOut' | 'view.resetZoom'
   | 'view.toggleWordWrap' | 'view.toggleLineNumbers' | 'view.toggleMinimap' | 'view.toggleCenteredLayout' | 'view.toggleFullscreen'
   | 'run.assemble' | 'run.run' | 'run.runNoDebug' | 'run.runToCursor' | 'run.stop' | 'run.restart'
-  | 'debug.stepOver' | 'debug.stepInto' | 'debug.stepOut' | 'debug.toggleBreakpoint'
+  | 'debug.start' | 'debug.stepOver' | 'debug.stepInto' | 'debug.stepOut' | 'debug.toggleBreakpoint'
   | 'help.shortcuts'
 
 export type Command = {
@@ -75,6 +75,8 @@ export function useCommandRegistry(): CommandRegistry {
   const status = useMothStore((s) => s.status)
   const cursorLine = useMothStore((s) => s.cursorLine)
   const toggleBreakpoint = useMothStore((s) => s.toggleBreakpoint)
+  const startDebug = useMothStore((s) => s.startDebug)
+  const debugSession = useMothStore((s) => s.debugSession)
   const setStatusMessage = useMothStore((s) => s.setStatusMessage)
   const toggleShortcutsHelp = useMothStore((s) => s.toggleShortcutsHelp)
 
@@ -90,13 +92,13 @@ export function useCommandRegistry(): CommandRegistry {
     { id: 'file.new', label: 'New File', category: 'File', shortcut: 'Ctrl+N', enabled: true, run: () => { createFile() } },
     { id: 'file.open', label: 'Open File...', category: 'File', shortcut: 'Ctrl+O', enabled: bridgeReady, run: () => { openFileDialog() } },
     { id: 'file.openFolder', label: 'Open Project Folder...', category: 'File', shortcut: 'Ctrl+Shift+O', enabled: bridgeReady, run: () => { openProjectFolder() } },
-    { id: 'file.save', label: 'Save', category: 'File', shortcut: 'Ctrl+S', enabled: !!fileName, run: () => { if (bridgeReady) { saveToDisk(false) } else { notify(fileName ? 'Saving is available in the desktop build.' : 'No file to save.') } } },
+    { id: 'file.save', label: 'Save', category: 'File', shortcut: 'Ctrl+S', enabled: !!fileName, run: () => { if (bridgeReady) { saveToDisk(false) } else { notify(fileName ? 'Save unavailable (desktop build only)' : 'No file to save.') } } },
     { id: 'file.saveAs', label: 'Save As...', category: 'File', shortcut: 'Ctrl+Shift+S', enabled: bridgeReady, run: () => { saveToDisk(true) } },
     { id: 'file.saveAll', label: 'Save All', category: 'File', enabled: bridgeReady, run: () => { saveAllToDisk() } },
     { id: 'file.closeTab', label: 'Close Editor', category: 'File', shortcut: 'Ctrl+W', enabled: !!fileName, run: () => { closeActiveTab() } },
 
-    { id: 'edit.undo', label: 'Undo', category: 'Edit', shortcut: 'Ctrl+Z', enabled: !!fileName, run: () => notify('Use editor undo (Ctrl+Z) inside the editor.') },
-    { id: 'edit.redo', label: 'Redo', category: 'Edit', shortcut: 'Ctrl+Y', enabled: !!fileName, run: () => notify('Use editor redo (Ctrl+Y) inside the editor.') },
+    { id: 'edit.undo', label: 'Undo', category: 'Edit', shortcut: 'Ctrl+Z', enabled: !!fileName, run: () => notify('Editor undo: Ctrl+Z') },
+    { id: 'edit.redo', label: 'Redo', category: 'Edit', shortcut: 'Ctrl+Y', enabled: !!fileName, run: () => notify('Editor redo: Ctrl+Y') },
     { id: 'edit.find', label: 'Find', category: 'Edit', shortcut: 'Ctrl+F', enabled: true, run: () => { setSearchMode('find') } },
     { id: 'edit.replace', label: 'Replace', category: 'Edit', shortcut: 'Ctrl+H', enabled: true, run: () => { setSearchMode('replace') } },
     { id: 'edit.format', label: 'Format Document', category: 'Edit', shortcut: 'Shift+Alt+F', enabled: !!fileName, run: () => { formatActiveEditor() } },
@@ -113,18 +115,19 @@ export function useCommandRegistry(): CommandRegistry {
     { id: 'view.toggleCenteredLayout', label: 'Toggle Centered Layout', category: 'View', enabled: !!fileName, run: () => { toggleCenteredLayout() } },
     { id: 'view.toggleFullscreen', label: 'Toggle Full Screen Editor', category: 'View', enabled: true, run: () => { toggleEditorFullscreen() } },
 
-    { id: 'run.assemble', label: 'Assemble', category: 'Run', shortcut: 'Ctrl+Shift+A', enabled: bridgeReady && isMips, run: () => { if (bridgeReady) { assembleBackend() } else { notify('Assemble is available in the desktop build.') } } },
+    { id: 'run.assemble', label: 'Assemble', category: 'Run', shortcut: 'Ctrl+Shift+A', enabled: bridgeReady && isMips, run: () => { if (bridgeReady) { assembleBackend() } else { notify('Assemble unavailable (desktop build only)') } } },
     { id: 'run.run', label: 'Run / Continue', category: 'Run', shortcut: 'F5', enabled: isMips && status !== 'running', run: () => { run() } },
     { id: 'run.runNoDebug', label: 'Run Without Debugging', category: 'Run', shortcut: 'Ctrl+F5', enabled: bridgeReady && isMips && status !== 'running', run: () => { runWithoutDebugging() } },
     { id: 'run.runToCursor', label: 'Run to Cursor', category: 'Run', shortcut: 'Ctrl+F10', enabled: isMips && status !== 'finished' && status !== 'running', run: () => { runToCursor() } },
-    { id: 'run.stop', label: 'Stop', category: 'Run', shortcut: 'Shift+F5', enabled: status === 'running' || status === 'paused', run: () => { stop() } },
-    { id: 'run.restart', label: 'Restart', category: 'Run', shortcut: 'Ctrl+Shift+F5', enabled: isMips && status !== 'running', run: () => { reset() } },
+    { id: 'run.stop', label: 'Stop', category: 'Run', shortcut: 'Shift+F5', enabled: status === 'running' || status === 'paused' || debugSession, run: () => { stop() } },
+    { id: 'run.restart', label: 'Restart', category: 'Run', shortcut: 'Ctrl+Shift+F5', enabled: isMips && status !== 'running', run: () => { if (debugSession) { startDebug(true) } else { reset() } } },
 
+    { id: 'debug.start', label: 'Debug', category: 'Debug', enabled: bridgeReady && isMips && status !== 'running', run: () => { startDebug() } },
     { id: 'debug.stepOver', label: 'Step Over', category: 'Debug', shortcut: 'F10', enabled: isMips && status !== 'finished' && status !== 'running', run: () => { step() } },
     { id: 'debug.stepInto', label: 'Step Into', category: 'Debug', shortcut: 'F11', enabled: bridgeReady && isMips && status !== 'finished' && status !== 'running', run: () => { stepInto() } },
     { id: 'debug.stepOut', label: 'Step Out', category: 'Debug', shortcut: 'Shift+F11', enabled: bridgeReady && isMips && status !== 'finished' && status !== 'running', run: () => { stepOut() } },
     { id: 'debug.toggleBreakpoint', label: 'Toggle Breakpoint', category: 'Debug', shortcut: 'F9', enabled: isMips && !!cursorLine, run: () => {
-      if (!cursorLine) { notify('No current line to toggle breakpoint.'); return }
+      if (!cursorLine) { notify('No current line'); return }
       toggleBreakpoint(cursorLine)
     } },
 
@@ -135,7 +138,7 @@ export function useCommandRegistry(): CommandRegistry {
   const runCommand = (id: CommandId) => {
     const cmd = get(id)
     if (!cmd) return
-    if (!cmd.enabled) { notify(`${cmd.label} is disabled.`); return }
+    if (!cmd.enabled) { notify(`${cmd.label} disabled`); return }
     cmd.run()
   }
 

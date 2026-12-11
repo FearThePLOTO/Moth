@@ -6,6 +6,8 @@ const TABS: TerminalTab[] = ['TERMINAL', 'PROBLEMS', 'DEBUG CONSOLE']
 
 export function TerminalPanel({ height = 190, maximized = false }: { height?: number; maximized?: boolean }) {
   const lines = useMothStore((s) => s.consoleLines)
+  const showDebugSection = useMothStore((s) => s.showDebugSection)
+  const showRegsMemSection = useMothStore((s) => s.showRegsMemSection)
   const toggleTerminal = useMothStore((s) => s.toggleTerminal)
   const toggleTerminalMax = useMothStore((s) => s.toggleTerminalMax)
   const waitingForInput = useMothStore((s) => s.waitingForInput)
@@ -18,7 +20,6 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
   const requestReveal = useMothStore((s) => s.requestReveal)
   const tab = useMothStore((s) => s.terminalTab)
   const setTab = useMothStore((s) => s.setTerminalTab)
-  const setStatusMessage = useMothStore((s) => s.setStatusMessage)
   const inputLabel = inputService === 5 ? 'integer' : inputService === 8 ? 'text' : inputService === 12 ? 'character' : 'value'
   const ref = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -39,7 +40,7 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
   // while the Terminal keeps program I/O and file messages.
   const isTrace = (line: string) => /^\[0x[0-9a-f]+\]/.test(line)
   const isDebugEvent = (line: string) =>
-    /^(Breakpoint |State reset\.|Program finished\.|Run complete\.|Running\.\.\.|Stopping\.\.\.|Paused\.|Assemble failed|Line \d+:|Error:)/.test(line)
+    /^(Breakpoint |State reset\.|Program finished\.|Run complete\.|Running\.\.\.|Stopping\.\.\.|Paused\.|Assemble failed|Source changed|Line \d+:|Error:)/.test(line)
   const terminalLines = lines.filter((line) => !isTrace(line))
   const debugLines = lines.filter((line) => isTrace(line) || isDebugEvent(line))
   const visible =
@@ -57,15 +58,14 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
           ? debugLines.join('\n')
           : terminalLines.join('\n')
     if (!text) {
-      setStatusMessage('Nothing to copy')
       return
     }
     try { void navigator.clipboard?.writeText(text) } catch { /* clipboard unavailable */ }
   }
 
   return (
-    <section style={{ height: maximized ? '100%' : height }} className={`border-t border-[var(--line)] bg-[var(--surface)] flex flex-col min-h-0 ${maximized ? 'flex-1' : 'shrink-0'}`}>
-      <div className="h-[34px] border-b border-[var(--line)] flex items-center gap-1 px-3 text-[12px]" role="tablist" aria-label="Output panel">
+    <section style={{ height: maximized ? '100%' : height }} className={`bg-[var(--surface)] flex flex-col min-h-0 ${maximized ? 'flex-1' : 'shrink-0'}`}>
+      <div className="h-[34px] border-b border-[var(--line)] moth-toolbar flex items-center gap-1 px-3 text-[12px]" role="tablist" aria-label="Output panel">
         {TABS.map((t) => {
           const active = tab === t
           return (
@@ -74,9 +74,9 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
               role="tab"
               aria-selected={active}
               onClick={() => setTab(t)}
-              className={`relative h-full px-3 border-b-2 rounded-t-[4px] transition-colors ${
+              className={`relative h-full px-3 border-b rounded-t-[4px] transition-colors ${
                 active
-                  ? 'text-[var(--accent)] bg-[var(--accent-soft)] border-[var(--accent)] font-medium'
+                  ? 'text-[var(--accent)] bg-[var(--surface-2)] border-[var(--green-line-3)] font-medium'
                   : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[var(--hover)]'
               }`}
             >
@@ -111,7 +111,6 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
                 key={`${error.line}:${error.column}:${i}`}
                 type="button"
                 onClick={() => requestReveal(fileName, error.line)}
-                title="Jump to this line"
                 className="block w-full text-left text-[var(--red)] hover:text-[var(--red-bright-2)] hover:underline"
               >
                 Line {error.line}, Col {error.column}: {error.message}
@@ -134,13 +133,13 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
           })
         )}
       </div>
-      {waitingForInput && (
+      {waitingForInput && !showDebugSection && !showRegsMemSection && (
         <form
           onSubmit={(e) => { e.preventDefault(); submitInput() }}
-          className="border-t border-[var(--line)] shrink-0 flex items-center gap-2 px-3 h-[38px] bg-[var(--surface)]"
+          className="border-t border-[var(--line)] shrink-0 flex items-center gap-2 px-3 h-[38px] bg-[var(--bg)]"
         >
-          <span className="mono text-[12px] text-[var(--accent)]">&gt;</span>
-          <span className="mono text-[11px] text-[var(--muted)] shrink-0">Enter {inputLabel}:</span>
+          <span className="mono text-[12px] text-[var(--cyan)]">&gt;</span>
+          <span className="mono text-[11px] text-[var(--muted)] shrink-0">Input ({inputLabel})</span>
           <input
             ref={inputRef}
             autoFocus
@@ -151,7 +150,7 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
           />
           <button
             type="submit"
-            className="px-2.5 py-1 rounded-md border text-[12px] text-[var(--green)] border-[var(--green-line-2)] bg-[var(--green-bg)] hover:bg-[var(--green-bg-2)] shrink-0"
+            className="px-2.5 py-1 rounded-md border text-[12px] text-[var(--green)] border-[var(--green-line-2)] bg-[var(--surface-2)] moth-emerald-hover hover:bg-[var(--hover)] shrink-0"
           >
             Send
           </button>

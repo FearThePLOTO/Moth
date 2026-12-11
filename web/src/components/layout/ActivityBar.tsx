@@ -3,18 +3,16 @@ import { useMothStore } from '../../store/useMothStore'
 
 export function ActivityBar() {
   const showExplorer = useMothStore((s) => s.showExplorer)
-  const showDebugSection = useMothStore((s) => s.showDebugSection)
-  const showRegsMemSection = useMothStore((s) => s.showRegsMemSection)
+  const rightVisible = useMothStore((s) => s.showDebugSection || s.showRegsMemSection)
+  const panelTab = useMothStore((s) => s.panelTab)
   const leftView = useMothStore((s) => s.leftView)
   const toggleExplorer = useMothStore((s) => s.toggleExplorer)
-  const toggleDebugSection = useMothStore((s) => s.toggleDebugSection)
-  const toggleRegsMemSection = useMothStore((s) => s.toggleRegsMemSection)
+  const toggleRightPanel = useMothStore((s) => s.toggleRightPanel)
   const setLeftView = useMothStore((s) => s.setLeftView)
   const toggleSettings = useMothStore((s) => s.toggleSettings)
 
-  // Each activity-bar icon independently toggles its own right-panel section:
-  // Bug = Run & Debug, Cpu = Registers/Memory. Both may be on at once
-  // (stacked); neither is on at startup.
+  // Explorer/Search switch the left sidebar; Bug/Cpu open the right panel on
+  // their tab group and light up while that group is the one on screen.
   const items = [
     {
       icon: Files,
@@ -31,19 +29,25 @@ export function ActivityBar() {
     {
       icon: Bug,
       label: 'Run & Debug',
-      active: showDebugSection,
-      onClick: () => toggleDebugSection(),
+      active: rightVisible && panelTab === 'state',
+      onClick: () => {
+        if (rightVisible && panelTab === 'state') toggleRightPanel()
+        else useMothStore.setState({ showRightPanel: true, showDebugSection: true, showRegsMemSection: false, panelTab: 'state', panelTabRequest: { tab: 'state', nonce: Date.now() } })
+      },
     },
     {
       icon: Cpu,
       label: 'Registers / Memory',
-      active: showRegsMemSection,
-      onClick: () => toggleRegsMemSection(),
+      active: rightVisible && panelTab === 'registers',
+      onClick: () => {
+        if (rightVisible && panelTab === 'registers') toggleRightPanel()
+        else useMothStore.setState({ showRightPanel: true, showDebugSection: false, showRegsMemSection: true, panelTab: 'registers', panelTabRequest: { tab: 'registers', nonce: Date.now() } })
+      },
     },
   ]
 
   return (
-    <aside className="w-[56px] border-r border-[var(--line)] bg-[var(--bg-deep)] flex flex-col items-center py-3 justify-between">
+    <aside className="w-[56px] border-r border-[var(--line)] bg-[var(--bg-deep)] moth-sidebar flex flex-col items-center py-3 justify-between">
       <div className="flex flex-col gap-2">
         {items.map(({ icon: Icon, label, active, onClick }) => (
           <button
@@ -51,7 +55,7 @@ export function ActivityBar() {
             title={label}
             onClick={onClick}
             aria-pressed={active}
-            className={`w-10 h-10 rounded-lg flex items-center justify-center border transition-colors ${active ? 'text-[var(--green-text-2)] bg-[var(--green-strong)] border-[var(--green-bright)] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.5)]' : 'text-[var(--muted-4)] border-transparent hover:text-[var(--text)] hover:bg-[var(--panel-2)]'}`}
+            className={`w-10 h-10 rounded-lg flex items-center justify-center border transition-colors moth-emerald-hover ${active ? 'moth-active-tile text-[var(--green-text-2)]' : 'text-[var(--muted-4)] border-transparent hover:text-[var(--text)] hover:bg-[var(--panel-2)]'}`}
           >
             <Icon size={18} />
           </button>

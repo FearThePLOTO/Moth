@@ -34,12 +34,12 @@ export function MenuBar({ registry }: { registry: CommandRegistry }) {
   const panelBtn = (active: boolean) =>
     `w-8 h-8 rounded flex items-center justify-center border transition-colors ${
       active
-        ? 'text-[var(--accent)] border-[var(--green-line)] bg-[var(--hover-5)]'
+        ? 'moth-segment-active text-[var(--accent)] border-[var(--green-line)]'
         : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[var(--hover)]'
     }`
 
   return (
-    <div ref={rootRef} className="h-[38px] border-b border-[var(--line)] bg-[var(--panel-alt)] pl-2 pr-1 flex items-center gap-1 text-[12px] select-none shrink-0">
+    <div ref={rootRef} className="h-[38px] border-b border-[var(--line)] bg-[var(--panel-alt)] moth-header pl-2 pr-1 flex items-center gap-1 text-[12px] select-none shrink-0">
       <img
         src="./moth-icon.png"
         alt="Moth"
@@ -68,7 +68,7 @@ export function MenuBar({ registry }: { registry: CommandRegistry }) {
                     onClick={() => { registry.run(id); setOpen(null) }}
                     className={`w-full px-3 py-1.5 text-left flex items-center justify-between gap-6 transition-colors ${
                       cmd.enabled
-                        ? 'hover:bg-[var(--hover-2)] text-[var(--text-2)] active:bg-[var(--green-strong)] active:text-[var(--green-text)] active:shadow-[inset_3px_0_0_var(--green-bright)]'
+                        ? 'hover:bg-[var(--hover-2)] text-[var(--text-2)] active:bg-[var(--green-strong)] active:text-[var(--green-text)]'
                         : 'text-[var(--muted-2)] cursor-default'
                     }`}
                   >

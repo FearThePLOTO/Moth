@@ -121,7 +121,6 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
           range: new monaco.Range(line, 1, line, 1),
           options: {
             glyphMarginClassName: 'moth-breakpoint-hint',
-            glyphMarginHoverMessage: { value: 'Click to add a breakpoint' },
           },
         }],
       )
