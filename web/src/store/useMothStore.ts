@@ -126,7 +126,6 @@ interface MothState {
 
 const initialConsole = [
   'Moth IDE ready.',
-  'Load a MIPS program and press Run or Step.',
 ]
 
 const initialFiles: Record<string, string> = {
@@ -392,7 +391,7 @@ export const useMothStore = create<MothState>((set, get) => ({
     const existing = new Set([...Object.keys(s.files), ...s.openTabs])
     while (existing.has(name)) { i += 1; name = `${base}-${i}.asm` }
     const files = { ...s.files, [s.fileName]: s.code, [name]: '# New MIPS file\n' }
-    return { files, openTabs: [...s.openTabs, name], fileName: name, code: files[name], currentFilePath: null, statusMessage: `Created ${name}` }
+    return { files, openTabs: [...s.openTabs, name], fileName: name, code: files[name], currentFilePath: null }
   }),
   closeTab: (name) => set((s) => {
     const idx = s.openTabs.indexOf(name)
@@ -516,7 +515,6 @@ export const useMothStore = create<MothState>((set, get) => ({
         filePaths: res.path ? { ...s.filePaths, [name]: res.path } : s.filePaths,
         openedFiles: s.openedFiles.includes(name) ? s.openedFiles : [...s.openedFiles, name],
         ...switchFileState(s, name),
-        consoleLines: [...s.consoleLines, `Opened ${name}.`],
       }))
       await ensureBridgeAssembled()
     })()
@@ -541,7 +539,6 @@ export const useMothStore = create<MothState>((set, get) => ({
         filePaths: res.path ? { ...s.filePaths, [key]: res.path } : s.filePaths,
         files: { ...s.files, [key]: s.code },
         openTabs: s.openTabs.includes(key) ? s.openTabs : [...s.openTabs, key],
-        consoleLines: [...s.consoleLines, `Saved ${name}.`],
       }))
     })()
   },
@@ -590,7 +587,6 @@ export const useMothStore = create<MothState>((set, get) => ({
         currentLine: null,
         currentInstruction: '—',
         lintErrors: [],
-        consoleLines: [...get().consoleLines, `Opened project ${res.name ?? ''} (${entries.length} files).`],
       })
       await ensureBridgeAssembled()
     })()
@@ -600,15 +596,12 @@ export const useMothStore = create<MothState>((set, get) => ({
     if (!bridgeAvailable()) return
     void (async () => {
       const { files, filePaths, openTabs, code, fileName } = get()
-      let saved = 0
       for (const name of openTabs) {
         const path = filePaths[name]
         if (!path) continue
         const content = name === fileName ? code : (files[name] ?? '')
-        const res = await bridgeSaveFile(path, content, name)
-        if (res && !res.cancelled) saved += 1
+        await bridgeSaveFile(path, content, name)
       }
-      set((s) => ({ consoleLines: [...s.consoleLines, `Saved ${saved} file(s).`] }))
     })()
   },
 
@@ -682,7 +675,7 @@ export const useMothStore = create<MothState>((set, get) => ({
       if (get().status === 'running') return
       void (async () => {
         if (!(await ensureBridgeAssembled())) return
-        useMothStore.setState((s) => ({ status: 'running', showTerminal: true, consoleLines: [...s.consoleLines, `Running to line ${line}...`] }))
+        useMothStore.setState({ status: 'running', showTerminal: true })
         let snap = await bridgeRunToLine(line)
         if (!snap) return
         if (snap.status === 'running') {
@@ -713,11 +706,10 @@ export const useMothStore = create<MothState>((set, get) => ({
     const { status } = get()
     if (bridgeAvailable() && status === 'running') {
       void bridgeStop()
-      set((s) => ({ consoleLines: [...s.consoleLines, 'Stopping...'] }))
       return
     }
     if (status === 'running' || status === 'paused') {
-      set((s) => ({ status: 'paused', consoleLines: [...s.consoleLines, 'Paused.'] }))
+      set({ status: 'paused' })
     }
   },
 
@@ -775,9 +767,6 @@ export const useMothStore = create<MothState>((set, get) => ({
       return {
         breakpoints,
         breakpointMap: { ...s.breakpointMap, [s.fileName]: breakpoints },
-        consoleLines: s.breakpoints.includes(line)
-          ? [...s.consoleLines, `Breakpoint removed at line ${line}.`]
-          : [...s.consoleLines, `Breakpoint added at line ${line}.`],
       }
     })
     if (bridgeAvailable() && assembledSource === get().code) {
@@ -833,7 +822,7 @@ function parseProgramInput(text: string): (number | string)[] {
 
 async function runBridgeMode(ignoreBreakpoints: boolean) {
   if (!(await ensureBridgeAssembled())) return
-  useMothStore.setState((s) => ({ status: 'running', showTerminal: true, consoleLines: [...s.consoleLines, 'Running...'] }))
+  useMothStore.setState({ status: 'running', showTerminal: true })
   let snap = ignoreBreakpoints ? await bridgeRunWithoutDebugging() : await bridgeRun()
   if (!snap) return
   if (snap.status === 'running') {

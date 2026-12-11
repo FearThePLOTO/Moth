@@ -91,7 +91,7 @@ function instructionDoc(item: IsaInstruction): string {
   if (item.pseudoForms.length > 0) {
     lines.push('', '**Pseudo forms**')
     for (const form of item.pseudoForms) {
-      lines.push(`- \`${form.syntax}\`${form.description ? ` — ${form.description}` : ''}`)
+      lines.push(`- \`${form.syntax}\`${form.description ? `: ${form.description}` : ''}`)
     }
   }
   return lines.join('\n')
@@ -110,7 +110,7 @@ function pseudoDoc(item: IsaPseudoInstruction): string {
     '**All supported forms**',
   ]
   for (const form of item.forms) {
-    lines.push(`- \`${form.syntax}\`${form.description ? ` — ${form.description}` : ''}`)
+    lines.push(`- \`${form.syntax}\`${form.description ? `: ${form.description}` : ''}`)
   }
   return lines.join('\n')
 }

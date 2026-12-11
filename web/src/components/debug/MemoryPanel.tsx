@@ -58,7 +58,6 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
   const [jumpAddr, setJumpAddr] = useState('')
   const [focusAddress, setFocusAddress] = useState<number | null>(null)
   const prevRef = useRef<MemoryRow[] | null>(null)
-  const timerRef = useRef<number | null>(null)
   const rowRefs = useRef<Record<number, HTMLTableRowElement | null>>({})
 
   // Highlight bytes that changed vs the previous memory snapshot.
@@ -77,11 +76,8 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
     prevRef.current = memory
   }, [memory])
 
-  const copyText = (text: string, label: string) => {
+  const copyText = (text: string) => {
     try { void navigator.clipboard?.writeText(text) } catch { /* clipboard unavailable */ }
-    setStatusMessage(`Copied ${label} = ${text}`)
-    if (timerRef.current) window.clearTimeout(timerRef.current)
-    timerRef.current = window.setTimeout(() => setStatusMessage(null), 2200)
   }
 
   const pointerTag = (row: MemoryRow): string | null => {
@@ -94,15 +90,12 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
 
   const visibleRows = useMemo(() => memory.filter((row) => inSegment(row.address, segment)), [memory, segment])
 
-  const jumpTo = (address: number, label: string) => {
+  const jumpTo = (address: number) => {
     const seg = segmentForAddress(address)
     setSegment(seg)
     // Align to the row start (4-byte word rows).
     const rowAddr = (address & ~3) >>> 0
     setFocusAddress(rowAddr)
-    setStatusMessage(`Memory: ${label} = ${formatHex(address)}`)
-    if (timerRef.current) window.clearTimeout(timerRef.current)
-    timerRef.current = window.setTimeout(() => setStatusMessage(null), 2200)
   }
 
   useEffect(() => {
@@ -122,7 +115,7 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
   const submitJump = () => {
     const addr = parseAddress(jumpAddr)
     if (addr === null) { setStatusMessage('Enter a hex/decimal address (e.g. 0x7FFFFFFC).'); return }
-    jumpTo(addr, 'address')
+    jumpTo(addr)
   }
 
   return (
@@ -149,7 +142,7 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
           return (
             <button
               key={name}
-              onClick={() => jumpTo((value ?? 0) >>> 0, name)}
+              onClick={() => jumpTo((value ?? 0) >>> 0)}
               title={`Jump to ${name} (${formatHex(((value ?? 0) as number) >>> 0)})`}
               className="mono text-[10px] px-1.5 py-1 rounded border text-[var(--green-text-3)] bg-[var(--green-bg)] border-[var(--green-line-2)] hover:bg-[var(--green-bg-2)]"
             >
@@ -167,7 +160,7 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
           value={jumpAddr}
           onChange={(e) => setJumpAddr(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitJump() } }}
-          placeholder="Go to address (0x...)"
+          placeholder="Address"
           className="min-w-0 flex-1 mono text-[11px] bg-[var(--surface-2)] border border-[var(--line-strong)] focus:border-[var(--green-line-3)] rounded px-2 py-1 text-[var(--text)] outline-none placeholder:text-[var(--muted-3)]"
         />
         <button onClick={submitJump} className="mono text-[11px] px-2 py-1 rounded border text-[var(--muted)] bg-[var(--surface-4)] border-[var(--line-strong)] hover:text-[var(--text)] hover:bg-[var(--hover)]">Go</button>
@@ -176,10 +169,7 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
       {visibleRows.length === 0 ? (
         <div className="flex-1 min-h-0 flex items-center justify-center border border-[var(--line)] rounded-md">
           <div className="text-center px-4">
-            <div className="mono text-[12px] text-[var(--muted)]">{segment === 'text' ? '.text' : segment === 'stack' ? '.stack' : '.data'} segment</div>
-            <div className="text-[11px] text-[var(--muted-2)] mt-1">
-              No rows in this segment yet — assemble or run a program first.
-            </div>
+            <div className="text-[11px] text-[var(--muted-2)]">No rows</div>
           </div>
         </div>
       ) : (
@@ -205,7 +195,7 @@ export function MemoryPanel({ format }: { format: ValueFormat }) {
                   >
                     <td className="px-2 py-1.5 whitespace-nowrap">
                       <button
-                        onClick={() => copyText(formatHex(row.address), 'address')}
+                        onClick={() => copyText(formatHex(row.address))}
                         title="Copy address"
                         className="text-[var(--accent)] hover:text-[var(--green-text)]"
                       >

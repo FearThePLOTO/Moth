@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useMothStore } from '../../store/useMothStore'
 import { formatHex } from '../../lib/machineDefaults'
@@ -49,16 +49,11 @@ function formatValue(v: number, format: ValueFormat): string {
 export function RegistersPanel({ format }: { format: ValueFormat }) {
   const registers = useMothStore((s) => s.registers)
   const changedRegs = useMothStore((s) => s.changedRegs)
-  const setStatusMessage = useMothStore((s) => s.setStatusMessage)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
-  const timerRef = useRef<number | null>(null)
 
-  const copyValue = (label: string, value: number) => {
+  const copyValue = (value: number) => {
     const text = formatValue(value, format)
     try { void navigator.clipboard?.writeText(text) } catch { /* clipboard unavailable */ }
-    setStatusMessage(`Copied ${label} = ${text}`)
-    if (timerRef.current) window.clearTimeout(timerRef.current)
-    timerRef.current = window.setTimeout(() => setStatusMessage(null), 2200)
   }
 
   const pcChanged = changedRegs.includes('PC')
@@ -71,8 +66,8 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
     return (
       <button
         key={item.name}
-        onClick={() => copyValue(item.name, value)}
-        title={`${item.name} — ${item.meaning} · hex ${formatHex(value)} · dec ${value >>> 0} (click to copy)`}
+        onClick={() => copyValue(value)}
+        title={`${item.name}: ${item.meaning}, hex ${formatHex(value)}, dec ${value >>> 0} (click to copy)`}
         className={`w-full grid grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-2 px-2 py-[5px] rounded text-left hover:bg-[var(--hover)] ${
           changed ? 'bg-[rgba(215,196,107,0.07)] shadow-[inset_2px_0_0_var(--yellow)]' : ''
         }`}
@@ -95,8 +90,8 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
     <div className="min-h-0 h-full flex flex-col">
       {/* PC strip — PC is special, not buried in the grid */}
       <button
-        onClick={() => copyValue('PC', registers.PC)}
-        title="Program Counter — next instruction address (click to copy)"
+        onClick={() => copyValue(registers.PC)}
+        title="Program counter"
         className="mx-3 mt-3 mb-1 flex items-center justify-between gap-2 rounded-md border border-[var(--green-line)] bg-[var(--green-bg)] px-2.5 py-2 text-left hover:bg-[var(--green-bg-6)] shrink-0"
       >
         <span className="flex items-center gap-2 min-w-0">
@@ -113,7 +108,7 @@ export function RegistersPanel({ format }: { format: ValueFormat }) {
       </button>
 
       <div className="px-3 py-1 text-[10px] text-[var(--muted)] shrink-0">
-        {changedNonPc ? `${changedNonPc} register${changedNonPc === 1 ? '' : 's'} changed:` : 'no changes yet'}
+        {changedNonPc ? `${changedNonPc} register${changedNonPc === 1 ? '' : 's'} changed:` : 'No changes yet'}
         {changedNonPc > 0 && <span className="text-[var(--yellow-bright)]"> {changedRegs.filter((r) => r !== 'PC').join(' ')}</span>}
       </div>
 

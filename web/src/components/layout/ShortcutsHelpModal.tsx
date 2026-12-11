@@ -51,7 +51,7 @@ export function ShortcutsHelpModal() {
         <div className="flex items-center gap-2 px-4 py-3 border-b border-[var(--line)] shrink-0">
           <Keyboard size={16} className="text-[var(--accent)]" />
           <span className="text-[13px] font-semibold text-[var(--text)]">Keyboard Shortcuts</span>
-          <span className="text-[11px] text-[var(--muted)] hidden sm:inline">press Esc to close</span>
+          <span className="text-[11px] text-[var(--muted)] hidden sm:inline">Press Esc to close</span>
           <button
             onClick={() => setShowShortcutsHelp(false)}
             title="Close (Esc)"
@@ -68,7 +68,7 @@ export function ShortcutsHelpModal() {
               autoFocus
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              placeholder="Search shortcuts… (e.g. zoom, run, F5)"
+              placeholder="Search shortcuts"
               className="w-full bg-[var(--surface-2)] border border-[var(--line-strong)] focus:border-[var(--green-line-3)] rounded px-7 py-1.5 text-[12px] text-[var(--text)] outline-none"
             />
           </div>
@@ -112,9 +112,6 @@ export function ShortcutsHelpModal() {
           )}
         </div>
 
-        <div className="px-4 py-2 border-t border-[var(--line)] text-[10px] text-[var(--muted-2)] shrink-0">
-          Greyed-out commands are unavailable in the current context (for example, no file open or nothing to stop).
-        </div>
       </div>
     </div>
   )

@@ -122,7 +122,7 @@ export default function App() {
   const tabsStacked = rightWidth < 300
   const tabLabel = (t: RightTab) => (tabsCompact ? (t === 'registers' ? 'REGS' : 'MEM') : t.toUpperCase())
   const formatSelector = (
-    <div className="flex items-center gap-0.5 rounded-md border border-[var(--line)] bg-[var(--surface)] p-0.5 shrink-0" title="Value format (applies to Registers and Memory)">
+    <div className="flex items-center gap-0.5 rounded-md border border-[var(--line)] bg-[var(--surface)] p-0.5 shrink-0" title="Value format">
       {formats.map((f) => (
         <button
           key={f.id}
@@ -234,7 +234,7 @@ export default function App() {
           {showExplorer ? (
             <>
               {leftView === 'search' ? <SearchPanel width={leftWidth} /> : <Explorer width={leftWidth} />}
-              <div onMouseDown={startDrag('left')} onDoubleClick={resetSize('left')} className="group relative w-[2px] cursor-col-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize • Double-click to reset">
+              <div onMouseDown={startDrag('left')} onDoubleClick={resetSize('left')} className="group relative w-[2px] cursor-col-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize">
                 <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
               </div>
             </>
@@ -248,7 +248,7 @@ export default function App() {
               <EditorPanel />
               {rightVisible ? (
                 <>
-                  <div onMouseDown={startDrag('right')} onDoubleClick={resetSize('right')} className="group relative w-[2px] cursor-col-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize • Double-click to reset">
+                  <div onMouseDown={startDrag('right')} onDoubleClick={resetSize('right')} className="group relative w-[2px] cursor-col-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize">
                     <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
                   </div>
                   <aside style={{ width: rightWidth }} className="min-w-0 shrink-0 border-l border-[var(--line)] bg-[var(--panel)] flex flex-col min-h-0">
@@ -271,7 +271,7 @@ export default function App() {
                     )}
 
                     {showDebugSection && showRegsMemSection && (
-                      <div onMouseDown={startDrag('debug')} onDoubleClick={resetSize('debug')} className="group relative h-[2px] cursor-row-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize debug/registers area">
+                      <div onMouseDown={startDrag('debug')} onDoubleClick={resetSize('debug')} className="group relative h-[2px] cursor-row-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize">
                         <div className="absolute inset-x-0 -top-1.5 -bottom-1.5" />
                       </div>
                     )}
@@ -301,7 +301,7 @@ export default function App() {
                                     role="tab"
                                     aria-selected={active}
                                     onClick={() => setTab(t)}
-                                    title={t === 'registers' ? (changedCount ? `Registers — ${changedCount} register(s) changed in last step` : 'Registers') : `Memory — ${memoryRows} rows`}
+                                    title={t === 'registers' ? (changedCount ? `Registers: ${changedCount} changed` : 'Registers') : `Memory: ${memoryRows} rows`}
                                     className={`flex flex-1 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded px-2 py-1.5 text-[11px] tracking-[0.06em] transition-colors ${
                                       active
                                         ? 'bg-[var(--green-strong)] text-[var(--green-text-2)] font-semibold shadow-[inset_0_0_0_1px_rgba(127,208,111,0.5)]'
@@ -351,7 +351,7 @@ export default function App() {
 
             {showTerminal ? (
               <>
-                {!terminalMaximized && <div onMouseDown={startDrag('terminal')} onDoubleClick={resetSize('terminal')} className="group relative h-[2px] cursor-row-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize • Double-click to reset">
+                {!terminalMaximized && <div onMouseDown={startDrag('terminal')} onDoubleClick={resetSize('terminal')} className="group relative h-[2px] cursor-row-resize bg-[var(--line)] hover:bg-[var(--accent)]/70 active:bg-[var(--accent)] transition-colors shrink-0" title="Drag to resize">
                   <div className="absolute inset-x-0 -top-1.5 -bottom-1.5" />
                 </div>}
                 <TerminalPanel height={terminalHeight} maximized={terminalMaximized} />

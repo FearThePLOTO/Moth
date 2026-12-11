@@ -124,17 +124,12 @@ export function SearchPanel({ width }: { width?: number }) {
     const content = files[file]
     if (!content || !query) return
     let next = content
-    let count = 0
     try {
       if (useRegex || wholeWord) {
         const src = useRegex ? (wholeWord ? `\\b(?:${query})\\b` : query) : `\\b${escapeRegExp(query)}\\b`
-        const reAll = new RegExp(src, caseSensitive ? 'g' : 'gi')
-        count = (content.match(reAll) || []).length
         const re = new RegExp(src, caseSensitive ? (all ? 'g' : '') : (all ? 'gi' : 'i'))
         next = content.replace(re, replaceText)
       } else {
-        const reAll = new RegExp(escapeRegExp(query), caseSensitive ? 'g' : 'gi')
-        count = (content.match(reAll) || []).length
         if (all) {
           const re = new RegExp(escapeRegExp(query), caseSensitive ? 'g' : 'gi')
           next = content.replace(re, replaceText)
@@ -149,20 +144,14 @@ export function SearchPanel({ width }: { width?: number }) {
     if (next === content) { setStatus('No replacement made.'); return }
     useMothStore.setState((s) => {
       const files2 = { ...s.files, [file]: next }
-      return { files: files2, code: s.fileName === file ? next : s.code, consoleLines: [...s.consoleLines, `Replaced ${all ? count : 1} occurrence(s) in ${file}.`] }
+      return { files: files2, code: s.fileName === file ? next : s.code }
     })
-    setStatus(`Replaced ${all ? count : 1} occurrence(s) in ${file}.`)
   }
 
   const replaceAllProject = () => {
     rememberQuery()
-    let total = 0
-    for (const [, matches] of grouped) total += matches.length
     for (const [file] of grouped) replaceInFile(file, true)
-    if (total > 0) {
-      useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Replace All: ${total} occurrence(s) across ${grouped.length} file(s).`] }))
-      setStatus(`Replace All: ${total} occurrence(s) across ${grouped.length} file(s).`)
-    } else {
+    if (grouped.length === 0) {
       setStatus('No matches to replace.')
     }
   }
@@ -205,9 +194,9 @@ export function SearchPanel({ width }: { width?: number }) {
                 {history.map((h) => <option key={h} value={h} />)}
               </datalist>
               <div className="absolute right-1 top-1 flex items-center gap-0.5">
-                <button onClick={() => { const next = !caseSensitive; setCaseSensitive(next); const active = [next ? 'Match Case' : null, wholeWord ? 'Whole Word' : null, useRegex ? 'Regex' : null].filter(Boolean); setStatus(active.length ? `Active: ${active.join(', ')}` : 'No search options active') }} title="Match Case" aria-pressed={caseSensitive} className={`p-1 rounded border transition-colors ${caseSensitive ? 'text-[var(--green-text)] bg-[var(--green-strong)] border-[var(--green-bright)] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.35)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[var(--hover)]'}`}><CaseSensitive size={14} /></button>
-                <button onClick={() => { const next = !wholeWord; setWholeWord(next); const active = [caseSensitive ? 'Match Case' : null, next ? 'Whole Word' : null, useRegex ? 'Regex' : null].filter(Boolean); setStatus(active.length ? `Active: ${active.join(', ')}` : 'No search options active') }} title="Match Whole Word" aria-pressed={wholeWord} className={`p-1 rounded border transition-colors ${wholeWord ? 'text-[var(--green-text)] bg-[var(--green-strong)] border-[var(--green-bright)] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.35)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[var(--hover)]'}`}><WholeWord size={14} /></button>
-                <button onClick={() => { const next = !useRegex; setUseRegex(next); const active = [caseSensitive ? 'Match Case' : null, wholeWord ? 'Whole Word' : null, next ? 'Regex' : null].filter(Boolean); setStatus(active.length ? `Active: ${active.join(', ')}` : 'No search options active') }} title="Use Regular Expression" aria-pressed={useRegex} className={`p-1 rounded border transition-colors ${useRegex ? 'text-[var(--green-text)] bg-[var(--green-strong)] border-[var(--green-bright)] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.35)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[var(--hover)]'}`}><Regex size={14} /></button>
+                <button onClick={() => { const next = !caseSensitive; setCaseSensitive(next); }} title="Match Case" aria-pressed={caseSensitive} className={`p-1 rounded border transition-colors ${caseSensitive ? 'text-[var(--green-text)] bg-[var(--green-strong)] border-[var(--green-bright)] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.35)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[var(--hover)]'}`}><CaseSensitive size={14} /></button>
+                <button onClick={() => { const next = !wholeWord; setWholeWord(next); }} title="Match Whole Word" aria-pressed={wholeWord} className={`p-1 rounded border transition-colors ${wholeWord ? 'text-[var(--green-text)] bg-[var(--green-strong)] border-[var(--green-bright)] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.35)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[var(--hover)]'}`}><WholeWord size={14} /></button>
+                <button onClick={() => { const next = !useRegex; setUseRegex(next); }} title="Use Regular Expression" aria-pressed={useRegex} className={`p-1 rounded border transition-colors ${useRegex ? 'text-[var(--green-text)] bg-[var(--green-strong)] border-[var(--green-bright)] shadow-[inset_0_0_0_1px_rgba(127,208,111,0.35)]' : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[var(--hover)]'}`}><Regex size={14} /></button>
               </div>
             </div>
 
@@ -232,12 +221,12 @@ export function SearchPanel({ width }: { width?: number }) {
             </div>
 
             <button onClick={() => setShowFilters(v=>!v)} className="text-[11px] text-[var(--muted)] hover:text-[var(--text)] flex items-center gap-1">
-              <Filter size={12} /> {showFilters ? 'Hide filters' : 'files to include/exclude'}
+              <Filter size={12} /> {showFilters ? 'Hide filters' : 'Files to include/exclude'}
             </button>
             {showFilters && (
               <div className="space-y-1">
-                <input value={include} onChange={(e)=>setInclude(e.target.value)} placeholder="files to include (e.g. .asm)" className="w-full bg-[var(--surface-2)] border border-[var(--line-strong)] rounded px-2 py-1 text-[11px] text-[var(--text)] outline-none" />
-                <input value={exclude} onChange={(e)=>setExclude(e.target.value)} placeholder="files to exclude" className="w-full bg-[var(--surface-2)] border border-[var(--line-strong)] rounded px-2 py-1 text-[11px] text-[var(--text)] outline-none" />
+                <input value={include} onChange={(e)=>setInclude(e.target.value)} placeholder="Files to include" className="w-full bg-[var(--surface-2)] border border-[var(--line-strong)] rounded px-2 py-1 text-[11px] text-[var(--text)] outline-none" />
+                <input value={exclude} onChange={(e)=>setExclude(e.target.value)} placeholder="Files to exclude" className="w-full bg-[var(--surface-2)] border border-[var(--line-strong)] rounded px-2 py-1 text-[11px] text-[var(--text)] outline-none" />
               </div>
             )}
             {status && <div className="text-[11px] text-[var(--green-text)] bg-[var(--green-bg-4)] border border-[var(--green-line-3)] rounded px-2 py-1">{status}</div>}
@@ -254,8 +243,6 @@ export function SearchPanel({ width }: { width?: number }) {
             <button onClick={() => goMatch(1)} title="Next match" className="p-1 rounded hover:bg-[var(--hover)] hover:text-[var(--text)]"><ArrowDown size={13} /></button>
           </div>
         </div>
-        {!query && <div className="px-4 py-3 text-[12px] text-[var(--muted)]">Type to search across the project.</div>}
-        {query && results.length === 0 && <div className="px-4 py-3 text-[12px] text-[var(--muted)]">No results found.</div>}
 
         {grouped.map(([file, matches]) => {
           const isCollapsed = !!collapsed[file]

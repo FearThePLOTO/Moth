@@ -64,7 +64,7 @@ export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
               value={pendingInput}
               onChange={(e) => setPendingInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') submitInput() }}
-              placeholder="Type a value, then Enter"
+              placeholder="Value"
               className="flex-1 min-w-0 mono text-[12px] bg-[var(--surface)] border border-[var(--line)] rounded px-2 py-1.5 text-[var(--text)] placeholder:text-[var(--muted-3)] focus:outline-none focus:border-[var(--green-strong)]"
             />
             <button
@@ -115,12 +115,9 @@ export function DebugToolbar({ registry }: { registry: CommandRegistry }) {
           onChange={(e) => setProgramInput(e.target.value)}
           rows={2}
           spellCheck={false}
-          placeholder="Values for read syscalls, space-separated — e.g. 7 hello"
+          placeholder="Program input"
           className="w-full mono text-[12px] bg-[var(--surface)] border border-[var(--line)] rounded-md px-2 py-1.5 text-[var(--text)] placeholder:text-[var(--muted-3)] focus:outline-none focus:border-[var(--green-strong)] resize-y"
         />
-        <div className="text-[10px] text-[var(--muted)] mt-1">
-          Applied on the next Assemble / Run.
-        </div>
       </div>
     </div>
   )
