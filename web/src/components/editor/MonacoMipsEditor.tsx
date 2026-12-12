@@ -6,7 +6,7 @@ import { bridgeLint } from '../../lib/mothBridge'
 import { registerMipsLanguage, MIPS_LANGUAGE_ID } from '../../lib/mipsLanguage'
 import { defineMothTheme, MOTH_LIGHT_THEME, MOTH_THEME } from '../../lib/mothTheme'
 import { setActiveEditor } from '../../lib/activeEditor'
-import { useMothStore } from '../../store/useMothStore'
+import { getProblems, useMothStore } from '../../store/useMothStore'
 
 // Monaco needs a worker factory. Without it the ESM build tries to import
 // webWorkerBootstrap.js at runtime and fails in the bundled app. The MIPS
@@ -49,6 +49,7 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
   const editorShowLineNumbers = useMothStore((s) => s.editorShowLineNumbers)
   const editorShowMinimap = useMothStore((s) => s.editorShowMinimap)
   const lintErrors = useMothStore((s) => s.lintErrors)
+  const runtimeError = useMothStore((s) => s.runtimeError)
   const setLintErrors = useMothStore((s) => s.setLintErrors)
   const lintingEnabled = useMothStore((s) => s.editorLiveLinting)
   const bridgeReady = useMothStore((s) => s.bridgeReady)
@@ -277,29 +278,34 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
     return () => window.clearTimeout(timer)
   }, [code, lintingEnabled, bridgeReady, isMips, setLintErrors])
 
-  // Show engine diagnostics as Monaco markers (squiggles + hover message).
+  // Show the one problems list (assembler diagnostics + located runtime
+  // error) as Monaco markers on the exact token spans.
   useEffect(() => {
     const editor = editorRef.current
     const model = editor?.getModel()
     if (!model) return
     const lineCount = model.getLineCount()
+    const problems = getProblems({ lintErrors, runtimeError })
     monaco.editor.setModelMarkers(
       model,
       'moth',
-      isMips ? lintErrors.map((error) => {
+      isMips ? problems.flatMap((error) => {
+        if (error.line === null) return []
         const line = Math.min(Math.max(1, error.line), lineCount)
-        return {
+        const maxColumn = Math.max(1, model.getLineMaxColumn(line))
+        const startColumn = Math.min(Math.max(1, error.column), maxColumn)
+        return [{
           severity: monaco.MarkerSeverity.Error,
           message: error.message,
           source: 'moth',
           startLineNumber: line,
-          startColumn: 1,
+          startColumn,
           endLineNumber: line,
-          endColumn: Math.max(2, model.getLineMaxColumn(line)),
-        }
+          endColumn: startColumn + Math.max(1, error.length),
+        }]
       }) : [],
     )
-  }, [lintErrors, isMips])
+  }, [lintErrors, runtimeError, isMips, fileName])
 
   // Highlight current debug line
   useEffect(() => {
@@ -348,8 +354,9 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
     const model = editor.getModel()
     if (!model) return
     const line = Math.max(1, Math.min(revealRequest.line, model.getLineCount()))
+    const column = Math.min(Math.max(1, revealRequest.column ?? 1), Math.max(1, model.getLineMaxColumn(line)))
     editor.revealLineInCenter(line)
-    editor.setPosition({ lineNumber: line, column: 1 })
+    editor.setPosition({ lineNumber: line, column })
     editor.focus()
   }, [revealRequest])
 

@@ -2,7 +2,7 @@ import ast
 import re
 
 from ..model import Error, Instruction, Program
-from .line import Line
+from .line import Line, split_operands_with_offsets
 from .pseudo import word_count
 
 TEXT_START = 0x00400000
@@ -14,56 +14,55 @@ LABEL_PATTERN = re.compile(r"[A-Za-z_.$][A-Za-z0-9_.$]*")
 DATA_DIRECTIVES = {".word", ".byte", ".space", ".asciiz"}
 
 
-def add_error(errors: list[Error], line: Line, message: str) -> None:
-    """Add an error associated with a source line."""
+def _label_span(line: Line) -> tuple[int, int] | None:
+    if line.label_column is None:
+        return None
+    return (line.label_column, max(1, line.label_length))
+
+
+def _mnemonic_span(line: Line) -> tuple[int, int] | None:
+    if line.mnemonic_column is None:
+        return None
+    return (line.mnemonic_column, max(1, line.mnemonic_length))
+
+
+def _operands_span(line: Line) -> tuple[int, int] | None:
+    """Span of the whole operands text, falling back to the mnemonic."""
+    if line.operands and line.operands_column is not None:
+        return (line.operands_column, max(1, len(line.operands)))
+    return _mnemonic_span(line)
+
+
+def _operand_span(line: Line, index: int) -> tuple[int, int] | None:
+    """Span of the index-th operand, falling back to the whole operands."""
+    if line.operands_column is None or index >= len(line.operand_spans):
+        return _operands_span(line)
+    offset, length = line.operand_spans[index]
+    return (line.operands_column + offset, max(1, length))
+
+
+def add_error(
+    errors: list[Error],
+    line: Line,
+    message: str,
+    span: tuple[int, int] | None = None,
+) -> None:
+    """Add an error at a token span; defaults to the mnemonic, then the label."""
+    if span is None:
+        span = _mnemonic_span(line) or _label_span(line) or (1, 1)
     errors.append(
         Error(
             line=line.line_number,
-            column=1,
+            column=max(1, span[0]),
             message=message,
+            length=max(1, span[1]),
         )
     )
 
 
 def split_operands(operands: str) -> list[str]:
     """Split comma-separated operands while respecting quoted strings."""
-    result = []
-    current = []
-    quote = None
-    escaped = False
-
-    for char in operands:
-        if escaped:
-            current.append(char)
-            escaped = False
-            continue
-
-        if quote is not None:
-            if char == "\\":
-                current.append(char)
-                escaped = True
-                continue
-            if char == quote:
-                quote = None
-            current.append(char)
-            continue
-
-        if char in "\"'":
-            quote = char
-            current.append(char)
-            continue
-
-        if char == ",":
-            result.append("".join(current).strip())
-            current = []
-        else:
-            current.append(char)
-
-    # Keep an empty last item so that "1," is reported as an error.
-    if operands.strip():
-        result.append("".join(current).strip())
-
-    return result
+    return [text for text, _offset, _length in split_operands_with_offsets(operands)]
 
 
 def parse_integer(value: str) -> int:
@@ -105,7 +104,7 @@ def process_word(
     data_address: int,
     data: dict[int, int],
     errors: list[Error],
-    fixups: list[tuple[int, str, int]],
+    fixups: list[tuple[int, str, int, tuple[int, int]]],
 ) -> int:
     """Process .word and return the updated data address."""
 
@@ -115,20 +114,23 @@ def process_word(
         add_error(errors, line, ".word requires at least one value")
         return data_address
 
-    for value in values:
+    for index, value in enumerate(values):
         try:
             number = parse_integer(value)
         except ValueError:
             if LABEL_PATTERN.fullmatch(value.strip()) is None:
-                add_error(errors, line, f"Invalid .word value: {value}")
+                add_error(errors, line, f"Invalid .word value: {value}", _operand_span(line, index))
                 continue
             # Forward labels are not in symbols yet, so store the value later.
-            fixups.append((data_address, value.strip(), line.line_number))
+            span = _operand_span(line, index) or (1, 1)
+            fixups.append((data_address, value.strip(), line.line_number, span))
             data_address += 4
             continue
 
         if not -(2**31) <= number <= (2**32 - 1):
-            add_error(errors, line, f".word value out of range: {value}")
+            add_error(
+                errors, line, f".word value out of range: {value}", _operand_span(line, index)
+            )
             continue
 
         store_bytes(data, data_address, number, 4)
@@ -151,15 +153,17 @@ def process_byte(
         add_error(errors, line, ".byte requires at least one value")
         return data_address
 
-    for value in values:
+    for index, value in enumerate(values):
         try:
             number = parse_integer(value)
         except ValueError:
-            add_error(errors, line, f"Invalid .byte value: {value}")
+            add_error(errors, line, f"Invalid .byte value: {value}", _operand_span(line, index))
             continue
 
         if not -128 <= number <= 255:
-            add_error(errors, line, f".byte value out of range: {value}")
+            add_error(
+                errors, line, f".byte value out of range: {value}", _operand_span(line, index)
+            )
             continue
 
         data[data_address] = number & 0xFF
@@ -179,11 +183,11 @@ def process_space(
     try:
         size = parse_integer(line.operands)
     except ValueError:
-        add_error(errors, line, "Invalid .space size")
+        add_error(errors, line, "Invalid .space size", _operands_span(line))
         return data_address
 
     if not 0 <= size <= MAX_SPACE:
-        add_error(errors, line, f".space size must be 0 to {MAX_SPACE}")
+        add_error(errors, line, f".space size must be 0 to {MAX_SPACE}", _operands_span(line))
         return data_address
 
     # Reserve only: sparse memory reads unwritten addresses back as 0, so
@@ -208,7 +212,7 @@ def process_asciiz(
             raise ValueError
 
     except (ValueError, SyntaxError):
-        add_error(errors, line, "Invalid .asciiz string")
+        add_error(errors, line, "Invalid .asciiz string", _operands_span(line))
         return data_address
 
     # One byte per character (MARS-style). Characters outside Latin-1 have no
@@ -216,7 +220,9 @@ def process_asciiz(
     try:
         encoded = value.encode("latin-1") + b"\x00"
     except UnicodeEncodeError:
-        add_error(errors, line, "Invalid .asciiz string: character outside Latin-1")
+        add_error(
+            errors, line, "Invalid .asciiz string: character outside Latin-1", _operands_span(line)
+        )
         return data_address
 
     for byte in encoded:
@@ -257,8 +263,9 @@ def pass1(lines: list[Line]) -> Program:
     # Labels still waiting for an address
     pending: list[str] = []
     seen: set[str] = set()
+    first_seen: dict[str, int] = {}
     auto_align = True
-    fixups: list[tuple[int, str, int]] = []
+    fixups: list[tuple[int, str, int, tuple[int, int]]] = []
 
     def place_labels() -> None:
         address = text_address if current_section == "text" else data_address
@@ -278,13 +285,20 @@ def pass1(lines: list[Line]) -> Program:
 
         if line.label is not None:
             if not LABEL_PATTERN.fullmatch(line.label):
-                add_error(errors, line, f'Invalid label: "{line.label}"')
+                add_error(errors, line, f'Invalid label: "{line.label}"', _label_span(line))
 
             elif line.label in seen:
-                add_error(errors, line, f"Duplicate label: {line.label}")
+                add_error(
+                    errors,
+                    line,
+                    f"Duplicate label: {line.label} "
+                    f"(first defined on line {first_seen[line.label]})",
+                    _label_span(line),
+                )
 
             else:
                 seen.add(line.label)
+                first_seen[line.label] = line.line_number
                 pending.append(line.label)
 
         # A label without an instruction is valid
@@ -292,11 +306,13 @@ def pass1(lines: list[Line]) -> Program:
             continue
 
         if mnemonic.endswith(":"):
-            add_error(errors, line, "Only one label is allowed per line")
+            add_error(errors, line, "Only one label is allowed per line", _mnemonic_span(line))
             continue
 
         # Handle section directives
         if mnemonic in {".text", ".data"}:
+            if line.operands:
+                add_error(errors, line, f"Unexpected operands for {mnemonic}", _operands_span(line))
             # Labels written before the switch stay in the old section.
             place_labels()
             current_section = mnemonic[1:]
@@ -311,7 +327,7 @@ def pass1(lines: list[Line]) -> Program:
             try:
                 exponent = parse_integer(line.operands)
             except ValueError:
-                add_error(errors, line, "Invalid .align exponent")
+                add_error(errors, line, "Invalid .align exponent", _operands_span(line))
                 continue
 
             if not 0 <= exponent <= MAX_ALIGN:
@@ -319,11 +335,17 @@ def pass1(lines: list[Line]) -> Program:
                     errors,
                     line,
                     f".align exponent must be 0 to {MAX_ALIGN}",
+                    _operands_span(line),
                 )
                 continue
 
             if current_section == "text":
-                add_error(errors, line, '".align" directive cannot appear in text segment')
+                add_error(
+                    errors,
+                    line,
+                    '".align" directive cannot appear in text segment',
+                    _mnemonic_span(line),
+                )
                 continue
 
             # ".align 0" turns off automatic .word alignment, as in MARS.
@@ -351,6 +373,7 @@ def pass1(lines: list[Line]) -> Program:
                     errors,
                     line,
                     f"{mnemonic} must be used inside .data",
+                    _mnemonic_span(line),
                 )
                 continue
 
@@ -403,7 +426,7 @@ def pass1(lines: list[Line]) -> Program:
             continue
 
         if mnemonic.startswith("."):
-            add_error(errors, line, f'Unknown directive "{line.mnemonic}"')
+            add_error(errors, line, f'Unknown directive "{line.mnemonic}"', _mnemonic_span(line))
             continue
 
         # Instructions are only valid in the text section
@@ -412,6 +435,7 @@ def pass1(lines: list[Line]) -> Program:
                 errors,
                 line,
                 "Instructions must be inside .text",
+                _mnemonic_span(line),
             )
             continue
 
@@ -430,6 +454,10 @@ def pass1(lines: list[Line]) -> Program:
                     mnemonic=line.mnemonic,
                     operands=line.operands,
                     word=None,
+                    mnemonic_column=line.mnemonic_column,
+                    mnemonic_length=line.mnemonic_length,
+                    operands_column=line.operands_column,
+                    operand_spans=line.operand_spans,
                 )
             )
 
@@ -439,14 +467,15 @@ def pass1(lines: list[Line]) -> Program:
     place_labels()
 
     # Resolve .word values that named a label.
-    for address, label, line_number in fixups:
+    for address, label, line_number, span in fixups:
         value = symbols.get(label)
         if value is None:
             errors.append(
                 Error(
                     line=line_number,
-                    column=1,
+                    column=max(1, span[0]),
                     message=f'undefined label "{label}"',
+                    length=max(1, span[1]),
                 )
             )
             continue

@@ -41,6 +41,7 @@ from moth.asm.pseudo import (
     supported_pseudo_mnemonics,
 )
 from moth.isa import BY_NAME, TABLE
+from moth.model import Error
 from moth.registers import REGISTER_NAME_TO_NUMBER, REGISTER_NUMBER_TO_NAME
 from moth.syscalls import SYSCALLS
 
@@ -415,11 +416,8 @@ def lint_source(source: str) -> list[dict]:
     try:
         program = assemble(source)
     except Exception as exc:  # defensive: the engine collects errors normally
-        return [{"line": 1, "column": 1, "message": str(exc)}]
-    return [
-        {"line": error.line, "column": error.column, "message": error.message}
-        for error in program.errors
-    ]
+        return [Error(line=1, column=1, message=str(exc)).to_dict()]
+    return [error.to_dict() for error in program.errors]
 
 
 def render_json() -> str:
