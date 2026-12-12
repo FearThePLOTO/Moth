@@ -6,8 +6,8 @@ import { isMipsFile } from '../lib/fileTypes'
 import {
   bridgeAssemble, bridgeAvailable, bridgeCreateFile, bridgeCreateFolder, bridgeDeletePath,
   bridgeForgetWorkspace, bridgeGetState, bridgeOpenFile, bridgeOpenFolder, bridgeOpenWorkspace,
-  bridgeRecentWorkspaces, bridgeRenamePath, bridgeReset, bridgeRun, bridgeRunToLine,
-  bridgeRunWithoutDebugging, bridgeSaveFile, bridgeScanWorkspace, bridgeSetBreakpoints, bridgeStepInto,
+  bridgeRecentWorkspaces, bridgeRenamePath, bridgeRenameWorkspace, bridgeReset, bridgeRun,
+  bridgeRunToLine, bridgeRunWithoutDebugging, bridgeSaveFile, bridgeSaveWorkspaceAs, bridgeScanWorkspace, bridgeSetBreakpoints, bridgeStepInto,
   bridgeStepOut, bridgeStepOver, bridgeStop, bridgeSubmitInput, bridgeWriteFile,
   getBridgeInstructions, initBridge, takeBridgeOutputDelta,
   type BridgeCallFrame, type BridgeInstruction, type BridgeProjectResult, type BridgeRecentWorkspace,
@@ -23,6 +23,14 @@ export interface ConfirmRequest {
   action: () => void
 }
 
+export interface PromptRequest {
+  title: string
+  label: string
+  value: string
+  confirmLabel: string
+  action: (value: string) => void
+}
+
 interface MothState {
   code: string
   fileName: string
@@ -32,10 +40,13 @@ interface MothState {
   projectPath: string | null
   projectName: string | null
   projectFolders: string[]
+  /** Saved .moth-workspace file backing this workspace, if any. */
+  workspaceFile: string | null
   /** Recent workspace folders, newest first, from the desktop registry. */
   recentWorkspaces: BridgeRecentWorkspace[]
   showWorkspaceChooser: boolean
   confirmRequest: ConfirmRequest | null
+  promptRequest: PromptRequest | null
   machineCode: BridgeInstruction[]
   /** Diagnostics from the real assembler for the buffer being edited. */
   lintErrors: LintError[]
@@ -101,6 +112,8 @@ interface MothState {
   openFileDialog: () => void
   openProjectFolder: () => void
   openWorkspace: (path: string) => void
+  saveWorkspaceAs: () => void
+  renameWorkspace: (name?: string) => void
   refreshWorkspace: () => void
   closeWorkspace: () => void
   restoreLastWorkspace: () => void
@@ -109,6 +122,8 @@ interface MothState {
   setShowWorkspaceChooser: (v: boolean) => void
   requestConfirm: (request: ConfirmRequest) => void
   dismissConfirm: () => void
+  requestPrompt: (request: PromptRequest) => void
+  dismissPrompt: () => void
   saveToDisk: (saveAs?: boolean) => void
   saveAllToDisk: () => void
   createFile: (folder?: string) => void
@@ -265,6 +280,7 @@ interface WorkspaceState {
   projectPath: string | null
   projectName: string | null
   projectFolders: string[]
+  workspaceFile: string | null
   files: Record<string, string>
   openTabs: string[]
   showExplorer: boolean
@@ -297,6 +313,7 @@ function loadWorkspaceState(): Partial<WorkspaceState> {
     if (typeof p.projectPath === 'string' || p.projectPath === null) out.projectPath = p.projectPath ?? null
     if (typeof p.projectName === 'string' || p.projectName === null) out.projectName = p.projectName ?? null
     if (Array.isArray(p.projectFolders)) out.projectFolders = p.projectFolders.filter((x): x is string => typeof x === 'string')
+    if (typeof p.workspaceFile === 'string' || p.workspaceFile === null) out.workspaceFile = p.workspaceFile ?? null
     if (p.layoutVersion === LAYOUT_VERSION) {
       if (typeof p.showExplorer === 'boolean') out.showExplorer = p.showExplorer
       if (typeof p.showRightPanel === 'boolean') out.showRightPanel = p.showRightPanel
@@ -324,6 +341,7 @@ function saveWorkspaceState(s: MothState) {
       projectPath: s.projectPath,
       projectName: s.projectName,
       projectFolders: s.projectFolders,
+      workspaceFile: s.workspaceFile,
       files: s.files,
       openTabs: s.openTabs,
       showExplorer: s.showExplorer,
@@ -463,6 +481,7 @@ function workspaceState(
     openedFiles: Object.keys(files),
     projectPath: res.path ?? null,
     projectName: res.name ?? null,
+    workspaceFile: res.workspacePath ?? null,
     fileName,
     code,
     openTabs,
@@ -489,6 +508,7 @@ function blankWorkspaceState(): Partial<MothState> {
     projectPath: null,
     projectName: null,
     projectFolders: [],
+    workspaceFile: null,
     filePaths: {},
     currentFilePath: null,
     files: { 'main.asm': sampleProgram },
@@ -531,9 +551,11 @@ export const useMothStore = create<MothState>((set, get) => ({
   projectPath: initialWorkspace.projectPath ?? null,
   projectName: initialWorkspace.projectName ?? null,
   projectFolders: initialWorkspace.projectFolders ?? [],
+  workspaceFile: initialWorkspace.workspaceFile ?? null,
   recentWorkspaces: [],
   showWorkspaceChooser: false,
   confirmRequest: null,
+  promptRequest: null,
   machineCode: [],
   lintErrors: [],
   runtimeError: null,
@@ -968,6 +990,51 @@ export const useMothStore = create<MothState>((set, get) => ({
     })()
   },
 
+  saveWorkspaceAs: () => {
+    const { projectPath, projectName, openTabs } = get()
+    if (!projectPath || !bridgeAvailable()) return
+    void (async () => {
+      const res = await bridgeSaveWorkspaceAs(projectPath, projectName ?? 'workspace')
+      if (!res || res.cancelled) {
+        if (res?.error) {
+          useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${res.error}`] }))
+        }
+        return
+      }
+      const current = get()
+      applyWorkspace(res, { files: current.files, openTabs, fileName: current.fileName })
+    })()
+  },
+
+  renameWorkspace: (name) => {
+    const { workspaceFile, projectName, requestPrompt } = get()
+    if (!workspaceFile || !bridgeAvailable()) return
+    if (name === undefined) {
+      requestPrompt({
+        title: 'Rename workspace',
+        label: 'Workspace name',
+        value: projectName ?? '',
+        confirmLabel: 'Rename',
+        action: (value) => get().renameWorkspace(value),
+      })
+      return
+    }
+    const next = name.trim()
+    if (!next || next === projectName) return
+    void (async () => {
+      const res = await bridgeRenameWorkspace(workspaceFile, next)
+      if (!res || res.cancelled || !res.path) {
+        useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${res?.error ?? 'Could not rename workspace'}`] }))
+        return
+      }
+      set({
+        workspaceFile: res.path,
+        projectName: res.name ?? next,
+        ...(res.recent ? { recentWorkspaces: res.recent } : {}),
+      })
+    })()
+  },
+
   refreshWorkspace: () => {
     const { projectPath, openTabs, files, fileName } = get()
     if (!projectPath || !bridgeAvailable()) return
@@ -1074,6 +1141,8 @@ export const useMothStore = create<MothState>((set, get) => ({
 
   requestConfirm: (request) => set({ confirmRequest: request }),
   dismissConfirm: () => set({ confirmRequest: null }),
+  requestPrompt: (request) => set({ promptRequest: request }),
+  dismissPrompt: () => set({ promptRequest: null }),
 
   saveAllToDisk: () => {
     if (!bridgeAvailable()) return

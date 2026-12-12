@@ -58,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
             result = filedialog.asksaveasfilename(
                 parent=root,
                 initialfile=payload.get("save_filename") or "main.asm",
-                defaultextension=".asm",
+                defaultextension=payload.get("default_extension") or ".asm",
                 filetypes=filetypes,
             )
         else:

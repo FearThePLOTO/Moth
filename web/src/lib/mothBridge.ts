@@ -97,6 +97,16 @@ export interface BridgeProjectResult {
   name?: string
   files?: BridgeProjectFile[]
   folders?: string[]
+  /** Present when the folder is opened through a .moth-workspace file. */
+  workspacePath?: string
+  error?: string
+}
+
+export interface BridgeRenameWorkspaceResult {
+  cancelled?: boolean
+  path?: string
+  name?: string
+  recent?: BridgeRecentWorkspace[]
   error?: string
 }
 
@@ -127,6 +137,8 @@ interface BridgeObject {
   saveFile: (path: string | null, content: string, suggestedName: string) => Promise<BridgeFileResult | string>
   openFolder: () => Promise<BridgeProjectResult | string>
   openWorkspace: (path: string) => Promise<BridgeProjectResult | string>
+  saveWorkspaceAs: (folder: string, name: string) => Promise<BridgeProjectResult | string>
+  renameWorkspace: (path: string, name: string) => Promise<BridgeRenameWorkspaceResult | string>
   scanWorkspace: (path: string) => Promise<BridgeProjectResult | string>
   recentWorkspaces: () => Promise<{ recent: BridgeRecentWorkspace[] } | string>
   forgetWorkspace: (path: string) => Promise<{ recent: BridgeRecentWorkspace[] } | string>
@@ -158,6 +170,8 @@ interface PywebviewApi {
   saveFile: (path: string | null, content: string, suggestedName: string) => Promise<string>
   openFolder: () => Promise<string>
   openWorkspace: (path: string) => Promise<string>
+  saveWorkspaceAs: (folder: string, name: string) => Promise<string>
+  renameWorkspace: (path: string, name: string) => Promise<string>
   scanWorkspace: (path: string) => Promise<string>
   recentWorkspaces: () => Promise<string>
   forgetWorkspace: (path: string) => Promise<string>
@@ -216,6 +230,8 @@ function attachPywebviewBridge(): boolean {
     saveFile: (path, content, suggestedName) => pyApi.saveFile(path, content, suggestedName),
     openFolder: () => pyApi.openFolder(),
     openWorkspace: (path) => pyApi.openWorkspace(path),
+    saveWorkspaceAs: (folder, name) => pyApi.saveWorkspaceAs(folder, name),
+    renameWorkspace: (path, name) => pyApi.renameWorkspace(path, name),
     scanWorkspace: (path) => pyApi.scanWorkspace(path),
     recentWorkspaces: () => pyApi.recentWorkspaces(),
     forgetWorkspace: (path) => pyApi.forgetWorkspace(path),
@@ -395,6 +411,23 @@ export async function bridgeOpenWorkspace(path: string): Promise<BridgeProjectRe
 export async function bridgeScanWorkspace(path: string): Promise<BridgeProjectResult | null> {
   if (!(await initBridge()) || !bridgeObject) return null
   return asProjectResult(await bridgeObject.scanWorkspace(path))
+}
+
+export async function bridgeSaveWorkspaceAs(
+  folder: string,
+  name: string,
+): Promise<BridgeProjectResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asProjectResult(await bridgeObject.saveWorkspaceAs(folder, name))
+}
+
+export async function bridgeRenameWorkspace(
+  path: string,
+  name: string,
+): Promise<BridgeRenameWorkspaceResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  const raw = await bridgeObject.renameWorkspace(path, name)
+  return typeof raw === 'string' ? (JSON.parse(raw) as BridgeRenameWorkspaceResult) : raw
 }
 
 export async function bridgeRecentWorkspaces(): Promise<BridgeRecentWorkspace[] | null> {

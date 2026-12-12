@@ -75,14 +75,14 @@ class RecentWorkspaces:
         entries = _clean(raw.get("recent") if isinstance(raw, dict) else raw)
         return sorted(entries, key=lambda entry: entry["lastOpened"], reverse=True)
 
-    def remember(self, root: Path) -> list[dict]:
+    def remember(self, root: Path, name: str | None = None) -> list[dict]:
         resolved = root.expanduser().resolve()
         entries = [entry for entry in self.load() if _key(entry["path"]) != _key(resolved)]
         entries.insert(
             0,
             {
                 "path": str(resolved),
-                "name": resolved.name or str(resolved),
+                "name": name or resolved.name or str(resolved),
                 "lastOpened": int(time.time()),
             },
         )

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from moth.desktop import MothApi
 from moth.workspace import MAX_RECENT, RecentWorkspaces
@@ -208,3 +209,67 @@ def test_missing_paths_report_errors(tmp_path):
     ):
         assert result["cancelled"] is True
         assert "error" in result
+
+
+def test_workspace_file_opens_its_folder_under_the_file_name(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "main.asm").write_text("        li $v0, 10\n", encoding="utf-8")
+    workspace_file = tmp_path / "Course Work.moth-workspace"
+    workspace_file.write_text(json.dumps({"version": 1, "folder": str(root)}), encoding="utf-8")
+    api = _api(tmp_path)
+
+    result = json.loads(api.openWorkspace(str(workspace_file)))
+
+    assert result["path"] == str(root.resolve())
+    assert result["name"] == "Course Work"
+    assert result["workspacePath"] == str(workspace_file)
+    assert [entry["relative"] for entry in result["files"]] == ["main.asm"]
+    recent = json.loads(api.recentWorkspaces())["recent"]
+    assert [entry["path"] for entry in recent] == [str(workspace_file.resolve())]
+    assert recent[0]["name"] == "Course Work"
+
+
+def test_scan_workspace_accepts_a_workspace_file_without_recording_it(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    workspace_file = tmp_path / "saved.moth-workspace"
+    workspace_file.write_text(json.dumps({"folder": str(root)}), encoding="utf-8")
+    api = _api(tmp_path)
+
+    result = json.loads(api.scanWorkspace(str(workspace_file)))
+
+    assert result["name"] == "saved"
+    assert result["path"] == str(root.resolve())
+    assert json.loads(api.recentWorkspaces())["recent"] == []
+
+
+def test_rename_workspace_file_updates_the_recent_list(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    workspace_file = tmp_path / "draft.moth-workspace"
+    workspace_file.write_text(json.dumps({"folder": str(root)}), encoding="utf-8")
+    api = _api(tmp_path)
+    api.openWorkspace(str(workspace_file))
+
+    result = json.loads(api.renameWorkspace(str(workspace_file), "Algorithms"))
+
+    assert result["name"] == "Algorithms"
+    assert Path(result["path"]).name == "Algorithms.moth-workspace"
+    assert not workspace_file.exists()
+    assert [entry["name"] for entry in result["recent"]] == ["Algorithms"]
+    assert [entry["path"] for entry in json.loads(api.recentWorkspaces())["recent"]] == [
+        result["path"]
+    ]
+
+
+def test_workspace_file_with_a_missing_folder_is_rejected(tmp_path):
+    workspace_file = tmp_path / "broken.moth-workspace"
+    workspace_file.write_text(json.dumps({"folder": str(tmp_path / "gone")}), encoding="utf-8")
+    api = _api(tmp_path)
+
+    result = json.loads(api.openWorkspace(str(workspace_file)))
+
+    assert result["cancelled"] is True
+    assert "missing" in result["error"]
+    assert json.loads(api.recentWorkspaces())["recent"] == []

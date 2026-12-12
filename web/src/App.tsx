@@ -9,6 +9,7 @@ import { ShortcutsHelpModal } from './components/layout/ShortcutsHelpModal'
 import { SettingsModal } from './components/layout/SettingsModal'
 import { WorkspaceChooser } from './components/layout/WorkspaceChooser'
 import { ConfirmModal } from './components/layout/ConfirmModal'
+import { PromptModal } from './components/layout/PromptModal'
 import { EditorPanel } from './components/editor/EditorPanel'
 import { TerminalPanel } from './components/terminal/TerminalPanel'
 import { ExecutionState } from './components/debug/ExecutionState'
@@ -389,6 +390,7 @@ export default function App() {
         {showSettings && <SettingsModal />}
         {showWorkspaceChooser && <WorkspaceChooser />}
         <ConfirmModal />
+        <PromptModal />
       </div>
     </div>
   )

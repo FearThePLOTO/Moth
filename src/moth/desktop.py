@@ -58,6 +58,7 @@ MAX_PROJECT_FILES = 200
 MAX_PROJECT_FOLDERS = 200
 MAX_PROJECT_FILE_BYTES = 512 * 1024
 MAX_PROJECT_DEPTH = 6
+WORKSPACE_EXTENSION = ".moth-workspace"
 
 
 def _data_dir() -> Path:
@@ -188,16 +189,42 @@ def _scan_project_files(root: Path) -> list[dict]:
     return _scan_project_tree(root)["files"]
 
 
-def _workspace_result(target: Path) -> str:
+def _resolve_workspace(path: str | Path) -> tuple[Path, Path | None, str]:
+    """Open either a folder or a .moth-workspace file that points at a folder.
+
+    Returns the folder, the workspace file when there is one, and the name to
+    show in the UI (the workspace file stem for saved workspaces).
+    """
+    target = Path(path).expanduser()
+    if target.is_file() and target.suffix.lower() == WORKSPACE_EXTENSION:
+        try:
+            data = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(str(exc)) from exc
+        folder = data.get("folder") if isinstance(data, dict) else None
+        if not isinstance(folder, str) or not folder:
+            raise ValueError("Workspace file has no folder")
+        root = Path(folder).expanduser()
+        if not root.is_dir():
+            raise ValueError(f"Workspace folder is missing: {root}")
+        return root.resolve(), target, str(data.get("name") or target.stem)
+    if target.is_dir():
+        return target, None, target.name or str(target)
+    raise ValueError(f"Not a folder or workspace file: {path}")
+
+
+def _workspace_result(path: str | Path) -> str:
+    target, workspace_file, name = _resolve_workspace(path)
     tree = _scan_project_tree(target)
-    return json.dumps(
-        {
-            "path": str(target),
-            "name": target.name or str(target),
-            "files": tree["files"],
-            "folders": tree["folders"],
-        }
-    )
+    result = {
+        "path": str(target),
+        "name": name,
+        "files": tree["files"],
+        "folders": tree["folders"],
+    }
+    if workspace_file is not None:
+        result["workspacePath"] = str(workspace_file)
+    return json.dumps(result)
 
 
 class _RunStopped(Exception):
@@ -965,6 +992,7 @@ class MothApi:
         kind = {10: "open", 20: "folder", 30: "save"}.get(int(dialog_type), "open")
         payload = {
             "save_filename": kwargs.get("save_filename", ""),
+            "default_extension": kwargs.get("default_extension", ""),
             "file_types": list(kwargs.get("file_types", ())),
         }
         env = None
@@ -1054,17 +1082,78 @@ class MothApi:
         return self.openWorkspace(result[0])
 
     def openWorkspace(self, path: str) -> str:
-        target = Path(path).expanduser()
-        if not target.is_dir():
-            return _json_error(f"Not a folder: {path}")
-        self._recent.remember(target)
-        return _workspace_result(target)
+        try:
+            target, workspace_file, name = _resolve_workspace(path)
+        except ValueError as exc:
+            return _json_error(exc)
+        self._recent.remember(workspace_file or target, name)
+        return _workspace_result(workspace_file or target)
 
     def scanWorkspace(self, path: str) -> str:
-        target = Path(path).expanduser()
+        try:
+            return _workspace_result(path)
+        except ValueError as exc:
+            return _json_error(exc)
+
+    def saveWorkspaceAs(self, folder: str, name: str) -> str:
+        target = Path(folder).expanduser()
         if not target.is_dir():
-            return _json_error(f"Not a folder: {path}")
-        return _workspace_result(target)
+            return _json_error(f"Not a folder: {folder}")
+        if self._window is None:
+            return json.dumps({"cancelled": True})
+        import webview
+
+        suggested = (name or target.name or "workspace").strip()
+        if suggested.lower().endswith(WORKSPACE_EXTENSION):
+            suggested = suggested[: -len(WORKSPACE_EXTENSION)]
+        try:
+            result = self._show_dialog(
+                webview.FileDialog.SAVE,
+                save_filename=f"{suggested}{WORKSPACE_EXTENSION}",
+                default_extension=WORKSPACE_EXTENSION,
+                file_types=(f"Moth workspace (*{WORKSPACE_EXTENSION})", "All files (*.*)"),
+            )
+        except Exception as exc:
+            return json.dumps({"cancelled": True, "error": str(exc)})
+        if not result:
+            return json.dumps({"cancelled": True})
+        path = Path(result[0]).expanduser()
+        if path.suffix.lower() != WORKSPACE_EXTENSION:
+            path = path.with_name(path.name + WORKSPACE_EXTENSION)
+        try:
+            path.write_text(
+                json.dumps({"version": 1, "folder": str(target.resolve())}, indent=2),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            return _json_error(exc)
+        return self.openWorkspace(str(path))
+
+    def renameWorkspace(self, path: str, name: str) -> str:
+        target = Path(path).expanduser()
+        if not target.is_file() or target.suffix.lower() != WORKSPACE_EXTENSION:
+            return _json_error("Not a workspace file")
+        new_name = name.strip()
+        if not new_name:
+            return _json_error("Name cannot be empty")
+        if "/" in new_name or "\\" in new_name:
+            return _json_error("Name cannot contain path separators")
+        if not new_name.lower().endswith(WORKSPACE_EXTENSION):
+            new_name += WORKSPACE_EXTENSION
+        dest = target.with_name(new_name)
+        if dest == target:
+            return json.dumps(
+                {"path": str(target), "name": target.stem, "recent": self._recent.load()}
+            )
+        if dest.exists():
+            return _json_error(f"Already exists: {dest.name}")
+        try:
+            target.rename(dest)
+        except OSError as exc:
+            return _json_error(exc)
+        self._recent.forget(target)
+        recent = self._recent.remember(dest, dest.stem)
+        return json.dumps({"path": str(dest), "name": dest.stem, "recent": recent})
 
     def recentWorkspaces(self) -> str:
         return json.dumps({"recent": self._recent.load()})

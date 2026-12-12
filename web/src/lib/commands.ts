@@ -3,7 +3,7 @@ import { formatActiveEditor } from './activeEditor'
 import { isMipsFile } from './fileTypes'
 
 export type CommandId =
-  | 'file.new' | 'file.open' | 'file.openFolder' | 'file.workspaces' | 'file.closeWorkspace' | 'file.save' | 'file.saveAs' | 'file.saveAll' | 'file.closeTab'
+  | 'file.new' | 'file.open' | 'file.openFolder' | 'file.workspaces' | 'file.saveWorkspaceAs' | 'file.renameWorkspace' | 'file.closeWorkspace' | 'file.save' | 'file.saveAs' | 'file.saveAll' | 'file.closeTab'
   | 'edit.undo' | 'edit.redo' | 'edit.find' | 'edit.replace' | 'edit.format'
   | 'view.toggleExplorer' | 'view.toggleTerminal' | 'view.toggleRightPanel'
   | 'view.zoomIn' | 'view.zoomOut' | 'view.resetZoom'
@@ -63,7 +63,10 @@ export function useCommandRegistry(): CommandRegistry {
   const openFileDialog = useMothStore((s) => s.openFileDialog)
   const openProjectFolder = useMothStore((s) => s.openProjectFolder)
   const projectPath = useMothStore((s) => s.projectPath)
+  const workspaceFile = useMothStore((s) => s.workspaceFile)
   const setShowWorkspaceChooser = useMothStore((s) => s.setShowWorkspaceChooser)
+  const saveWorkspaceAs = useMothStore((s) => s.saveWorkspaceAs)
+  const renameWorkspace = useMothStore((s) => s.renameWorkspace)
   const closeWorkspace = useMothStore((s) => s.closeWorkspace)
   const saveToDisk = useMothStore((s) => s.saveToDisk)
   const saveAllToDisk = useMothStore((s) => s.saveAllToDisk)
@@ -96,6 +99,8 @@ export function useCommandRegistry(): CommandRegistry {
     { id: 'file.open', label: 'Open File...', category: 'File', shortcut: 'Ctrl+O', enabled: bridgeReady, run: () => { openFileDialog() } },
     { id: 'file.openFolder', label: 'Open Workspace Folder...', category: 'File', shortcut: 'Ctrl+Shift+O', enabled: bridgeReady, run: () => { openProjectFolder() } },
     { id: 'file.workspaces', label: 'Workspaces...', category: 'File', enabled: true, run: () => { setShowWorkspaceChooser(true) } },
+    { id: 'file.saveWorkspaceAs', label: 'Save Workspace As...', category: 'File', enabled: bridgeReady && !!projectPath, run: () => { saveWorkspaceAs() } },
+    { id: 'file.renameWorkspace', label: 'Rename Workspace...', category: 'File', enabled: bridgeReady && !!workspaceFile, run: () => { renameWorkspace() } },
     { id: 'file.closeWorkspace', label: 'Close Workspace', category: 'File', enabled: !!projectPath, run: () => { closeWorkspace() } },
     { id: 'file.save', label: 'Save', category: 'File', shortcut: 'Ctrl+S', enabled: !!fileName, run: () => { if (bridgeReady) { saveToDisk(false) } else { notify(fileName ? 'Save unavailable (desktop build only)' : 'No file to save.') } } },
     { id: 'file.saveAs', label: 'Save As...', category: 'File', shortcut: 'Ctrl+Shift+S', enabled: bridgeReady, run: () => { saveToDisk(true) } },
