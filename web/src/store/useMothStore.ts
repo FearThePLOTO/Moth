@@ -79,6 +79,8 @@ interface MothState {
   registers: Registers
   memory: MemoryRow[]
   consoleLines: string[]
+  /** The program's output cursor sits mid-line (a prompt without a newline). */
+  outputOpen: boolean
   changedRegs: string[]
   stepIndex: number
   showExplorer: boolean
@@ -660,6 +662,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   memory: makeInitialMemory(),
   memoryTruncated: false,
   consoleLines: [...initialConsole],
+  outputOpen: false,
   changedRegs: [],
   stepIndex: 0,
   // Startup: Explorer and the Run/Registers/Memory panel are visible, the
@@ -1484,7 +1487,9 @@ export const useMothStore = create<MothState>((set, get) => ({
     if (!isMipsFile(get().fileName)) return
     if (bridgeAvailable()) {
       if (get().status === 'running') return
-      void runBridgeMode(false)
+      // Breakpoints belong to the debugger: a fresh Run goes straight through
+      // them. Continue from an active session still stops at them.
+      void runBridgeMode(!get().debugSession)
       return
     }
   },
@@ -1524,41 +1529,33 @@ export const useMothStore = create<MothState>((set, get) => ({
       if (!(await ensureBridgeAssembled(true))) return
       const snap = await bridgeReset()
       if (!snap) return
-      applyBridgeSnapshot(snap, 'reset')
+      // A debug session always starts paused at main with the highlight there.
+      // Pressing Continue then runs to the first breakpoint; starting Debug
+      // itself never jumps ahead, so the first stop is predictable.
+      applyBridgeSnapshot(snap, 'reset', true)
       await bridgeSetBreakpoints(useMothStore.getState().breakpoints)
       set({ debugSession: true })
       openState()
-      const entryLine = get().currentLine
-      if (entryLine !== null && get().breakpoints.includes(entryLine)) return
-      if (get().breakpoints.length > 0) await runBridgeMode(false)
     })()
   },
 
   submitInput: () => {
     if (!bridgeAvailable() || !get().waitingForInput) return
+    // Terminal input is raw: whatever is typed goes to the program and the
+    // engine decides what is valid (a bad integer becomes a runtime error).
     const raw = get().pendingInput
-    let value: number | string
-    if (get().inputService === 5) {
-      const trimmed = raw.trim()
-      const n = Number(trimmed)
-      if (trimmed === '' || !Number.isFinite(n)) {
-        useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, 'Enter an integer value.'] }))
-        return
-      }
-      value = Math.trunc(n)
-    } else {
-      if (raw === '') {
-        useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, 'Enter a value.'] }))
-        return
-      }
-      value = raw
-    }
+    // An unterminated prompt is still open, so the typed value belongs on that
+    // same line (QtSPIM does the same); `<>` marks an appended input line.
+    const inline = get().outputOpen
     const resumeRun = waitingResumeRun
     void (async () => {
       // Echo what the user typed into the transcript (`<` marks input lines,
       // `>` marks program output), so the I/O history reads like a terminal.
-      useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `< ${raw}`] }))
-      await bridgeSubmitInput(value)
+      useMothStore.setState((s) => ({
+        consoleLines: [...s.consoleLines, `${inline ? '<>' : '<'} ${raw}`],
+        outputOpen: false,
+      }))
+      await bridgeSubmitInput(raw)
       set({ waitingForInput: false, inputService: null, pendingInput: '' })
       // Continue automatically: a Run resumes, a Step retries the waiting
       // syscall (now with the queued value) as a Step Over.
@@ -1655,8 +1652,23 @@ async function runBridgeMode(ignoreBreakpoints: boolean) {
     await bridgeSetBreakpoints(useMothStore.getState().breakpoints)
   }
   useMothStore.setState({ status: 'running', showTerminal: true })
+  // A plain run that never returns must not trap the user: after a moment,
+  // show the debugger so its state and stop control are within reach.
+  const revealTimer = ignoreBreakpoints
+    ? setTimeout(() => {
+        if (useMothStore.getState().status !== 'running') return
+        useMothStore.setState({
+          showRightPanel: true,
+          showDebugSection: true,
+          panelTabRequest: { tab: 'state', nonce: Date.now() },
+        })
+      }, 1500)
+    : undefined
   let snap = ignoreBreakpoints ? await bridgeRunWithoutDebugging() : await bridgeRun()
-  if (!snap) return
+  if (!snap) {
+    if (revealTimer) clearTimeout(revealTimer)
+    return
+  }
   if (snap.status === 'running') {
     // Desktop runs in a Python thread; poll until it stops/finishes so the
     // Stop button (bridgeStop) can interrupt a long or looping program.
@@ -1669,9 +1681,14 @@ async function runBridgeMode(ignoreBreakpoints: boolean) {
     }
   }
   applyBridgeSnapshot(snap, 'run')
+  if (revealTimer) clearTimeout(revealTimer)
 }
 
-function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step' | 'run' | 'reset') {
+function applyBridgeSnapshot(
+  snapshot: BridgeSnapshot,
+  mode: 'assemble' | 'step' | 'run' | 'reset',
+  keepPosition = false,
+) {
   const delta = takeBridgeOutputDelta(snapshot)
   // Keep empty lines (they are real output); only the final newline that
   // terminates the last line is dropped so it doesn't render a stray row.
@@ -1704,7 +1721,16 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
     // After finishing (or landing on an unmapped pc) there is no current
     // source position: clear the line/instruction/label so the editor
     // highlight, chips, and call stack do not keep showing the last one.
-    const clearPosition = snapshot.status === 'finished' || (!instr && snapshot.line == null)
+    // Assembling on open is not a debug run, so it must not paint a current
+    // line either. Starting Debug resets to a "ready" snapshot but must pin
+    // the highlight to main, hence keepPosition.
+    const clearPosition =
+      (!instr && snapshot.line == null) ||
+      (!keepPosition &&
+        (snapshot.status === 'finished' ||
+          snapshot.status === 'ready' ||
+          snapshot.status === 'no-program' ||
+          mode === 'assemble'))
     // Terminal trace: the backend reports one line per executed instruction
     // (possibly none, e.g. when the program is already finished). Only fall
     // back to the previous instruction for older backends without trace.
@@ -1735,14 +1761,14 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
       currentInstruction: clearPosition ? '—' : (instr ? instr.text : prev.currentInstruction),
       currentLabel: clearPosition ? null : (snapshot.currentLabel ?? null),
       callStack: snapshot.callStack ?? [],
-      // A plain Run that stops (breakpoint/input/error) becomes a debug
-      // session so the floating step controls appear; finishing or an
+      // A plain Run that stops (breakpoint/input/error/step guard) becomes a
+      // debug session so the floating step controls appear; finishing or an
       // explicit reset ends it.
       debugSession:
         snapshot.status === 'finished' || mode === 'reset'
           ? false
           : mode === 'run' &&
-              ['breakpoint', 'step', 'step_over', 'step_out', 'input', 'paused', 'stopped', 'error'].includes(
+              ['breakpoint', 'step', 'step_over', 'step_out', 'input', 'paused', 'stopped', 'error', 'max_steps', 'step_limit'].includes(
                 snapshot.status,
               )
             ? true
@@ -1756,6 +1782,7 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
         : prev.memory,
       memoryTruncated: !!snapshot.memoryTruncated,
       consoleLines: [...prev.consoleLines, ...trace, ...outLines, ...errLines, ...finishedLine],
+      outputOpen: delta ? !delta.endsWith('\n') : isReset ? false : prev.outputOpen,
       changedRegs: isReset ? [] : changed,
       stepIndex: isReset ? 0 : prev.stepIndex + counted,
       runtimeError: snapshot.runtimeError ?? null,
