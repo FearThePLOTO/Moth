@@ -28,6 +28,7 @@ from moth.debugger import DEFAULT_MAX_STEPS, Debugger
 from moth.interpreter import Interpreter
 from moth.interpreter_control import find_label
 from moth.language import lint_source
+from moth.model import Error
 from moth.registers import REGISTER_NAME_TO_NUMBER
 from moth.state import DATA_START, STACK_START, TEXT_START, State
 
@@ -208,6 +209,42 @@ class MothApi:
         return self._run_thread is not None and self._run_thread.is_alive()
 
     # -- state snapshot -------------------------------------------------
+    def _runtime_error(self, error: str | None) -> dict | None:
+        """Locate a runtime error at the PC the engine stopped on.
+
+        The interpreter leaves the PC on the faulting instruction, so the
+        snapshot can map it back to its source line and mnemonic span.
+        Syscall has no operands, so its token carries the span. With no
+        instruction at the PC the line stays null.
+        """
+        if error is None:
+            return None
+        dbg = self._debugger
+        if dbg is None:
+            return {
+                "line": None,
+                "column": None,
+                "length": None,
+                "message": error,
+                "address": 0,
+            }
+        instruction = next((i for i in dbg.program.instructions if i.address == dbg.pc), None)
+        if instruction is None:
+            return {
+                "line": None,
+                "column": None,
+                "length": None,
+                "message": error,
+                "address": dbg.pc,
+            }
+        return {
+            "line": instruction.line,
+            "column": instruction.mnemonic_column or 1,
+            "length": max(1, instruction.mnemonic_length),
+            "message": error,
+            "address": dbg.pc,
+        }
+
     def _snapshot(self, status: str = "ready", error: str | None = None, steps: int = 0) -> dict:
         dbg = self._debugger
         if dbg is None:
@@ -223,6 +260,7 @@ class MothApi:
                 "output": "",
                 "halted": False,
                 "error": error,
+                "runtimeError": self._runtime_error(error),
                 "steps": 0,
                 "breakpoints": [],
                 "memory": [],
@@ -260,6 +298,7 @@ class MothApi:
             "output": dbg.output,
             "halted": dbg.halted,
             "error": error,
+            "runtimeError": self._runtime_error(error),
             "steps": steps,
             "breakpoints": sorted(dbg.breakpoints),
             "memory": memory_rows,
@@ -427,14 +466,12 @@ class MothApi:
             except Exception as exc:
                 return json.dumps(
                     {
-                        "errors": [{"line": 0, "column": 0, "message": str(exc)}],
+                        "errors": [Error(line=1, column=1, message=str(exc)).to_dict()],
                         "instructions": [],
                         "state": self._snapshot("error"),
                     }
                 )
-            errors = [
-                {"line": e.line, "column": e.column, "message": e.message} for e in program.errors
-            ]
+            errors = [e.to_dict() for e in program.errors]
             if errors:
                 self._debugger = None
                 return json.dumps({"errors": errors, "instructions": [], "state": self._snapshot()})

@@ -11,6 +11,14 @@ export interface BridgeCallFrame {
   savedSp: number
 }
 
+export interface BridgeRuntimeError {
+  line: number | null
+  column: number | null
+  length: number | null
+  message: string
+  address: number
+}
+
 export interface BridgeSnapshot {
   status: string
   registers: Record<string, number>
@@ -23,6 +31,8 @@ export interface BridgeSnapshot {
   output: string
   halted: boolean
   error: string | null
+  /** Located runtime error (line/column/length/address), null when clean. */
+  runtimeError?: BridgeRuntimeError | null
   steps: number
   breakpoints: number[]
   memory: { address: number; bytes: number[] }[]
@@ -44,7 +54,7 @@ export interface BridgeInstruction {
 }
 
 export interface BridgeAssembleResult {
-  errors: { line: number; column: number; message: string }[]
+  errors: LintError[]
   instructions: BridgeInstruction[]
   state: BridgeSnapshot
 }
@@ -52,7 +62,18 @@ export interface BridgeAssembleResult {
 export interface LintError {
   line: number
   column: number
+  length: number
   message: string
+}
+
+/** One row of the problems list; a runtime error with no source line has
+ * line null and carries its fault address instead of a jump target. */
+export interface ProblemEntry {
+  line: number | null
+  column: number
+  length: number
+  message: string
+  address?: number
 }
 
 export interface BridgeFileResult {
