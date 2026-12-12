@@ -1,11 +1,14 @@
 import { useEffect, useRef } from 'react'
 import * as monaco from 'monaco-editor'
+import '../../lib/compactMarkerPeek'
+import '../../lib/hoverLayout'
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
 import { isMipsFile } from '../../lib/fileTypes'
 import { bridgeLint } from '../../lib/mothBridge'
 import { registerMipsLanguage, MIPS_LANGUAGE_ID } from '../../lib/mipsLanguage'
 import { defineMothTheme, MOTH_LIGHT_THEME, MOTH_THEME } from '../../lib/mothTheme'
 import { setActiveEditor } from '../../lib/activeEditor'
+import { closeAllMarkerPeeks, closeStaleMarkerPeeks } from '../../lib/markerPeek'
 import { getProblems, useMothStore } from '../../store/useMothStore'
 
 // Monaco needs a worker factory. Without it the ESM build tries to import
@@ -308,6 +311,15 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
         }]
       }) : [],
     )
+    // A fixed or deleted error leaves Monaco's peek stale instead of closing
+    // it. Close it here so the panel never outlives the problem it shows.
+    const root = containerRef.current
+    if (problems.length === 0) {
+      closeAllMarkerPeeks(root)
+    } else {
+      closeStaleMarkerPeeks(root)
+      queueMicrotask(() => closeStaleMarkerPeeks(root))
+    }
   }, [lintErrors, runtimeError, isMips, fileName])
 
   // Highlight current debug line

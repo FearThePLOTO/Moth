@@ -343,6 +343,31 @@ button:focus-visible { outline: 1px solid var(--green-line-3); outline-offset: 2
   background: var(--surface);
   border-top: 1px solid var(--line);
 }
+/* View Problem peek: header plus one message row instead of Monaco's
+   four-line default. compactMarkerPeek.ts trims the reserved height. */
+.monaco-editor .marker-widget.peekview-widget .head {
+  font-size: 12px;
+}
+.monaco-editor .marker-widget .descriptioncontainer {
+  padding: 2px 12px 0 20px !important;
+}
+.monaco-editor .marker-widget .descriptioncontainer .message {
+  font-size: 12px !important;
+  line-height: 16px !important;
+}
+/* The peek spans the whole editor by default. Cap it to a medium card and
+   center it over the code; the arrow cannot point at the token any more. */
+.monaco-editor .zone-widget:has(.marker-widget) {
+  max-width: 560px;
+  left: 0 !important;
+  right: 0 !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+.monaco-editor:has(.marker-widget) .zone-widget-arrow,
+.monaco-editor:has(.marker-widget) [class*="arrow-decoration"] {
+  display: none;
+}
 
 /* Register/memory changed-value flash (amber = changed, green stays for active/PC) */
 @keyframes moth-value-flash {
