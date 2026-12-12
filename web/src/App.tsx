@@ -276,7 +276,11 @@ export default function App() {
           <ActivityBar />
           {showExplorer ? (
             <>
-              {leftView === 'search' ? <SearchPanel width={leftWidth} /> : <Explorer key={projectPath ?? 'scratch'} width={leftWidth} />}
+              {/* Keep Explorer mounted while Search is open so folder state survives. */}
+              <div className={leftView === 'search' ? 'hidden' : 'contents'}>
+                <Explorer key={projectPath ?? 'scratch'} width={leftWidth} />
+              </div>
+              {leftView === 'search' && <SearchPanel width={leftWidth} />}
               <div onMouseDown={startDrag('left')} onDoubleClick={resetSize('left')} className="group relative w-px cursor-col-resize bg-[var(--line)] hover:bg-[var(--line-strong)] active:bg-[var(--line-strong)] transition-colors shrink-0" title="Drag to resize">
                 <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
               </div>

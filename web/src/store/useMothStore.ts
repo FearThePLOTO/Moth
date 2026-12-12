@@ -598,6 +598,7 @@ function applyWorkspace(
   workspaceSynced = true
   useMothStore.setState(workspaceState(res, preserve))
   void useMothStore.getState().loadRecentWorkspaces()
+  // Startup restore must not write restored buffers over disk on its own.
   void ensureBridgeAssembled()
 }
 
@@ -644,7 +645,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   pendingInput: '',
   programInput: '',
   files: initialWorkspace.files ?? initialFiles,
-  savedFiles: initialWorkspace.savedFiles ?? (initialWorkspace.files ? {} : initialFiles),
+  savedFiles: initialWorkspace.savedFiles ?? initialWorkspace.files ?? initialFiles,
   openTabs: initialWorkspace.openTabs ?? ['main.asm'],
   status: 'ready',
   pc: 0x00400000,
@@ -1043,7 +1044,7 @@ export const useMothStore = create<MothState>((set, get) => ({
     void (async () => {
       assembledSource = null
       assembledInputsKey = null
-      await ensureBridgeAssembled()
+      await ensureBridgeAssembled(true)
     })()
   },
 
@@ -1227,7 +1228,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   },
 
   refreshWorkspace: () => {
-    const { projectPath, openTabs, files, fileName, savedFiles } = get()
+    const { projectPath, openTabs, files, fileName, savedFiles, filePaths: openPaths } = get()
     if (!projectPath || !bridgeAvailable()) return
     void (async () => {
       const res = await bridgeScanWorkspace(projectPath)
@@ -1254,6 +1255,15 @@ export const useMothStore = create<MothState>((set, get) => ({
         } else if (entry.content !== undefined) {
           nextFiles[key] = entry.content
         }
+      }
+      // A file removed from disk must not take an unsaved buffer with it.
+      // Keep the dirty tab and its old path so save can recreate the file.
+      for (const tab of openTabs) {
+        if (nextFiles[tab] !== undefined || files[tab] === undefined) continue
+        if (savedFiles[tab] === files[tab]) continue
+        nextFiles[tab] = files[tab]
+        if (openPaths[tab]) filePaths[tab] = openPaths[tab]
+        if (savedFiles[tab] !== undefined) nextSaved[tab] = savedFiles[tab]
       }
       const nextTabs = openTabs.filter((tab) => nextFiles[tab] !== undefined)
       const activeExists = !!fileName && nextFiles[fileName] !== undefined
@@ -1374,7 +1384,7 @@ export const useMothStore = create<MothState>((set, get) => ({
     if (bridgeAvailable()) {
       if (get().status === 'running') return
       void (async () => {
-        if (await ensureBridgeAssembled()) {
+        if (await ensureBridgeAssembled(true)) {
           const snap = await bridgeReset()
           if (snap) {
             applyBridgeSnapshot(snap, 'reset')
@@ -1392,7 +1402,7 @@ export const useMothStore = create<MothState>((set, get) => ({
     if (bridgeAvailable()) {
       void (async () => {
         if (get().status === 'finished' || get().status === 'running') return
-        if (!(await ensureBridgeAssembled())) return
+        if (!(await ensureBridgeAssembled(true))) return
         const snap = await bridgeStepOver()
         if (snap) applyBridgeSnapshot(snap, 'step')
       })()
@@ -1405,7 +1415,7 @@ export const useMothStore = create<MothState>((set, get) => ({
     if (!bridgeAvailable()) return
     void (async () => {
       if (get().status === 'finished' || get().status === 'running') return
-      if (!(await ensureBridgeAssembled())) return
+      if (!(await ensureBridgeAssembled(true))) return
       const snap = await bridgeStepInto()
       if (snap) applyBridgeSnapshot(snap, 'step')
     })()
@@ -1416,7 +1426,7 @@ export const useMothStore = create<MothState>((set, get) => ({
     if (!bridgeAvailable()) return
     void (async () => {
       if (get().status === 'finished' || get().status === 'running') return
-      if (!(await ensureBridgeAssembled())) return
+      if (!(await ensureBridgeAssembled(true))) return
       // Step Out runs on a desktop thread so a callee that never returns
       // cannot freeze the UI; poll until it stops, then apply once.
       useMothStore.setState({ status: 'running' })
@@ -1451,7 +1461,7 @@ export const useMothStore = create<MothState>((set, get) => ({
     if (bridgeAvailable()) {
       if (get().status === 'running') return
       void (async () => {
-        if (!(await ensureBridgeAssembled())) return
+        if (!(await ensureBridgeAssembled(true))) return
         useMothStore.setState({ status: 'running', showTerminal: true })
         let snap = await bridgeRunToLine(line)
         if (!snap) return
@@ -1511,7 +1521,7 @@ export const useMothStore = create<MothState>((set, get) => ({
     void (async () => {
       const openState = () => set({ showRightPanel: true, showDebugSection: true, showRegsMemSection: false, panelTabRequest: { tab: 'state', nonce: Date.now() } })
       if (!forceRestart && get().debugSession) { openState(); return }
-      if (!(await ensureBridgeAssembled())) return
+      if (!(await ensureBridgeAssembled(true))) return
       const snap = await bridgeReset()
       if (!snap) return
       applyBridgeSnapshot(snap, 'reset')
@@ -1633,7 +1643,7 @@ function parseProgramInput(text: string): (number | string)[] {
 }
 
 async function runBridgeMode(ignoreBreakpoints: boolean) {
-  if (!(await ensureBridgeAssembled())) return
+  if (!(await ensureBridgeAssembled(true))) return
   // A previous finished/error run left the engine (and STEP) at its end
   // state; when the source is unchanged ensureBridgeAssembled skips the
   // assemble, so reset here to count this run from the entry point.
@@ -1758,13 +1768,31 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
   })
 }
 
-async function ensureBridgeAssembled(): Promise<boolean> {
+async function saveActiveFileSilently() {
+  const { fileName, currentFilePath, code, savedFiles, binaryFiles } = useMothStore.getState()
+  if (!fileName || !currentFilePath || binaryFiles[fileName]) return
+  if (savedFiles[fileName] === code) return
+  const res = await bridgeSaveFile(currentFilePath, code, fileName)
+  if (!res || res.cancelled) {
+    if (res?.error) {
+      useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${res.error}`] }))
+    }
+    return
+  }
+  // Mark only the text that actually hit the disk. Edits made while the
+  // write was in flight stay dirty.
+  useMothStore.setState((s) => ({ savedFiles: { ...s.savedFiles, [fileName]: code } }))
+}
+
+async function ensureBridgeAssembled(saveFirst = false): Promise<boolean> {
   if (!bridgeAvailable()) return false
   if (!(await initBridge())) return false
   const state = useMothStore.getState()
   if (!isMipsFile(state.fileName)) return false
-  const source = state.code
-  const inputs = parseProgramInput(state.programInput)
+  if (saveFirst) await saveActiveFileSilently()
+  const latest = useMothStore.getState()
+  const source = latest.code
+  const inputs = parseProgramInput(latest.programInput)
   const inputsKey = inputs.join('\u001f')
   if (assembledSource === source && assembledInputsKey === inputsKey) return true
   const res = await bridgeAssemble(source, inputs)

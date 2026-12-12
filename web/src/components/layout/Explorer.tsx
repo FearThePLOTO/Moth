@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, ChevronsDownUp, File, FileCode2, FileJson, FilePlus2, FolderPlus, RefreshCw, Folder, FolderOpen, Pencil, Trash2 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useMothStore } from '../../store/useMothStore'
 import { CodeOutline } from '../editor/CodeOutline'
 
@@ -205,12 +205,12 @@ export function Explorer({ width }: { width?: number }) {
     }
     const oldPath = renaming
     renameEntry(oldPath, next)
-    if (!projectPath) {
-      const parent = parentPath(oldPath)
-      const nextPath = joinPath(parent, next)
-      const remap = (path: string) => (isUnder(path, oldPath) ? nextPath + path.slice(oldPath.length) : path)
-      setScratchFolders((prev) => prev.map(remap))
-    }
+    const nextPath = joinPath(parentPath(oldPath), next)
+    const remap = (path: string) => (isUnder(path, oldPath) ? nextPath + path.slice(oldPath.length) : path)
+    // Renaming a folder must not collapse it or its open children. Old keys
+    // stay behind in case the rename fails; stale paths are harmless.
+    setOpenFolders((prev) => new Set([...prev, ...Array.from(prev, remap)]))
+    if (!projectPath) setScratchFolders((prev) => prev.map(remap))
     setRenaming(null)
   }
 
@@ -243,12 +243,29 @@ export function Explorer({ width }: { width?: number }) {
     })
   }
 
+  const renderRename = (depth: number) => (
+    <div className="mx-1 px-2 py-1" style={{ paddingLeft: 8 + depth * 12 }}>
+      <input
+        autoFocus
+        value={renameValue}
+        onChange={(e) => setRenameValue(e.target.value)}
+        onBlur={commitRename}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commitRename()
+          if (e.key === 'Escape') setRenaming(null)
+        }}
+        className="w-full bg-[var(--surface-2)] border border-[var(--green-line-5)] rounded px-2 py-1 text-[12px] mono text-[var(--text)] outline-none"
+      />
+    </div>
+  )
+
   const renderNode = (node: Node, depth = 0, parent = ''): ReactNode => {
     const path = joinPath(parent, node.name)
     if (node.type === 'folder') {
       const isOpen = openFolders.has(path)
       return (
         <div key={path}>
+          {renaming === path ? renderRename(depth) : (
           <button
             onClick={() => toggleFolder(path)}
             onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, target: path, kind: 'folder' }) }}
@@ -273,6 +290,7 @@ export function Explorer({ width }: { width?: number }) {
             <span className="mono min-w-0 truncate">{node.name}</span>
             {folderDirty(path) && <span role="img" aria-label="Unsaved changes" title="Unsaved changes" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--yellow)]" />}
           </button>
+          )}
           {isOpen && (node.children ?? []).map((child) => renderNode(child, depth + 1, path))}
         </div>
       )
@@ -280,28 +298,12 @@ export function Explorer({ width }: { width?: number }) {
 
     const Icon = iconFor(node.name)
     const active = path === fileName
-    const isRenaming = renaming === path
     const dirty = dirtyFiles.has(path)
     return (
       <div key={path} onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, target: path, kind: 'file' }) }}>
-        {isRenaming ? (
-          <div className="mx-1 px-2 py-1" style={{ paddingLeft: 8 + depth * 12 }}>
-            <input
-              autoFocus
-              value={renameValue}
-              onChange={(e) => setRenameValue(e.target.value)}
-              onBlur={commitRename}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') commitRename()
-                if (e.key === 'Escape') setRenaming(null)
-              }}
-              className="w-full bg-[var(--surface-2)] border border-[var(--green-line-5)] rounded px-2 py-1 text-[12px] mono text-[var(--text)] outline-none"
-            />
-          </div>
-        ) : (
+        {renaming === path ? renderRename(depth) : (
           <button
             onClick={() => (projectPath ? openWorkspaceEntry(path) : setFileName(path))}
-            onDoubleClick={() => startRename(path)}
             title={path}
             className={`relative w-[calc(100%-8px)] mx-1 flex items-center gap-2 px-2 py-1 rounded-sm text-[13px] text-left ${active ? 'moth-file-active text-[var(--text)]' : 'text-[var(--text-soft-2)] hover:bg-[var(--surface-5)]'}`}
             style={{ paddingLeft: 8 + depth * 12 }}
@@ -329,7 +331,9 @@ export function Explorer({ width }: { width?: number }) {
 
   const folders = projectPath ? projectFolders : scratchFolders
   const files = scratchNames
-  const displayTree = buildTree(folders, files)
+  // Typing updates `files` on every keystroke, so keep the tree build out of
+  // that path; it only needs to rerun when the folder or file list changes.
+  const displayTree = useMemo(() => buildTree(folders, files), [folders, files])
   const menuFolder = menu?.kind === 'folder' ? menu.target : undefined
 
   return (
@@ -345,7 +349,7 @@ export function Explorer({ width }: { width?: number }) {
         <div
           className="group flex items-center justify-between px-1.5 py-1.5 text-[12px] font-semibold text-[var(--text)] hover:bg-[var(--hover)]"
         >
-          <button onClick={() => setProjectOpen((v) => !v)} aria-expanded={projectOpen} className="flex items-center gap-1 min-w-0 flex-1 text-left">
+          <button onClick={() => setProjectOpen((v) => !v)} aria-expanded={projectOpen} title={projectPath ? (projectName ?? projectPath) : 'Moth Workspace'} className="flex items-center gap-1 min-w-0 flex-1 text-left">
             {projectOpen ? <ChevronDown size={14} className="shrink-0 text-[var(--muted)]" /> : <ChevronRight size={14} className="shrink-0 text-[var(--muted)]" />}
             <span className="truncate tracking-[0.02em]">{projectPath ? (projectName ?? 'Workspace') : 'Moth Workspace'}</span>
           </button>
