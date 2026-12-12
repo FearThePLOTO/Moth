@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { PanelLeft, PanelRight, PanelBottom } from 'lucide-react'
+import { PanelLeft, PanelRight, PanelBottom, Minus, Square, Copy, X } from 'lucide-react'
 import type { Command, CommandRegistry } from '../../lib/commands'
 import { useMothStore } from '../../store/useMothStore'
+import {
+  bridgeWindowClose,
+  bridgeWindowControlsAvailable,
+  bridgeWindowIsMaximized,
+  bridgeWindowMinimize,
+  bridgeWindowMove,
+  bridgeWindowToggleMaximize,
+} from '../../lib/mothBridge'
 
 const menus: { label: string; ids: Array<Command['id'] | '-'> }[] = [
   { label: 'File', ids: ['file.new', 'file.open', 'file.openWorkspaceFile', 'file.workspaces', '-', 'file.saveWorkspaceAs', 'file.renameWorkspace', 'file.closeWorkspace', '-', 'file.save', 'file.saveAs', 'file.saveAll', 'file.closeTab'] },
@@ -22,6 +30,51 @@ export function MenuBar({ registry }: { registry: CommandRegistry }) {
   const toggleExplorer = useMothStore((s) => s.toggleExplorer)
   const toggleTerminal = useMothStore((s) => s.toggleTerminal)
   const toggleRightPanel = useMothStore((s) => s.toggleRightPanel)
+  const bridgeReady = useMothStore((s) => s.bridgeReady)
+  const windowMaximized = useMothStore((s) => s.windowMaximized)
+  const setWindowMaximized = useMothStore((s) => s.setWindowMaximized)
+  const saveBeforeClose = useMothStore((s) => s.saveBeforeClose)
+  const windowControls = bridgeReady && bridgeWindowControlsAvailable()
+
+  useEffect(() => {
+    if (!windowControls) return
+    void bridgeWindowIsMaximized().then(setWindowMaximized)
+  }, [windowControls, setWindowMaximized])
+
+  const toggleMaximize = () => {
+    void bridgeWindowToggleMaximize().then(setWindowMaximized)
+  }
+
+  const closeWindow = () => {
+    void (async () => {
+      if (await saveBeforeClose()) await bridgeWindowClose()
+    })()
+  }
+
+  // Dragging the empty titlebar moves the frameless window; buttons keep
+  // their clicks because the drag never starts on a button.
+  const startWindowDrag = (e: React.MouseEvent) => {
+    if (e.button !== 0 || windowMaximized) return
+    if ((e.target as HTMLElement).closest('button')) return
+    const startX = e.screenX
+    const startY = e.screenY
+    const winX = window.screenX
+    const winY = window.screenY
+    const onMove = (ev: MouseEvent) => {
+      void bridgeWindowMove(winX + ev.screenX - startX, winY + ev.screenY - startY)
+    }
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
+  const titlebarDoubleClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('button')) return
+    toggleMaximize()
+  }
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -38,8 +91,11 @@ export function MenuBar({ registry }: { registry: CommandRegistry }) {
         : 'text-[var(--muted)] border-transparent hover:text-[var(--text)] hover:bg-[var(--hover)]'
     }`
 
+  const winBtn =
+    'w-[46px] flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]'
+
   return (
-    <div ref={rootRef} className="h-[38px] border-b border-[var(--line)] bg-[var(--panel-alt)] moth-header pl-2 pr-1 flex items-center gap-1 text-[12px] select-none shrink-0">
+    <div ref={rootRef} onMouseDown={startWindowDrag} onDoubleClick={titlebarDoubleClick} className="h-[38px] border-b border-[var(--line)] bg-[var(--panel-alt)] moth-header pl-2 pr-1 flex items-center gap-1 text-[12px] select-none shrink-0">
       <img
         src="./moth-icon.png"
         alt="Moth"
@@ -93,6 +149,34 @@ export function MenuBar({ registry }: { registry: CommandRegistry }) {
           <PanelRight size={16} />
         </button>
       </div>
+      {windowControls && (
+        <div className="flex items-stretch self-stretch -mr-1 ml-2 shrink-0" role="group" aria-label="Window controls">
+          <button
+            onClick={() => void bridgeWindowMinimize()}
+            title="Minimize"
+            aria-label="Minimize"
+            className={winBtn}
+          >
+            <Minus size={16} />
+          </button>
+          <button
+            onClick={toggleMaximize}
+            title={windowMaximized ? 'Restore' : 'Maximize'}
+            aria-label={windowMaximized ? 'Restore' : 'Maximize'}
+            className={winBtn}
+          >
+            {windowMaximized ? <Copy size={13} /> : <Square size={13} />}
+          </button>
+          <button
+            onClick={closeWindow}
+            title="Close"
+            aria-label="Close"
+            className="w-[46px] flex items-center justify-center text-[var(--muted)] hover:text-white hover:bg-[#e81123] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

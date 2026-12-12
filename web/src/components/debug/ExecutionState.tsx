@@ -6,9 +6,6 @@ export function ExecutionState() {
   const currentInstruction = useMothStore((s) => s.currentInstruction)
   const currentLine = useMothStore((s) => s.currentLine)
   const stepIndex = useMothStore((s) => s.stepIndex)
-  const programInput = useMothStore((s) => s.programInput)
-  const setProgramInput = useMothStore((s) => s.setProgramInput)
-  const waitingForInput = useMothStore((s) => s.waitingForInput)
 
   const chip = (label: string, value: string, opts?: { accent?: boolean; title?: string; grow?: boolean }) => (
     <span
@@ -32,16 +29,6 @@ export function ExecutionState() {
         {chip('LINE', currentLine ? String(currentLine) : '-')}
         {chip('STEP', String(stepIndex))}
       </div>
-      <textarea
-        disabled={waitingForInput}
-        value={programInput}
-        onChange={(e) => setProgramInput(e.target.value)}
-        rows={2}
-        spellCheck={false}
-        aria-label="Program input"
-        placeholder="Program input"
-        className="w-full mono text-[12px] bg-[var(--surface)] border border-[var(--line)] rounded-md px-2 py-1.5 text-[var(--text)] placeholder:text-[var(--muted-3)] focus:outline-none focus:border-[var(--green-strong)] resize-y"
-      />
     </div>
   )
 }

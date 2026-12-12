@@ -124,6 +124,13 @@ mise run package
 
 The output is `dist/MothIDE/`. On Windows, zip it and run `MothIDE.exe`.
 
+On Linux, Wayland launchers and bars find the app icon through a desktop
+entry, not the window icon. After packaging, install it once:
+
+```sh
+mise run install-desktop
+```
+
 # License
 
 MIT. See [LICENSE](LICENSE).

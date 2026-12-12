@@ -12,6 +12,8 @@ from PyInstaller.utils.hooks import collect_all
 
 datas = [
     ("web/dist", "web/dist"),
+    # Window/taskbar icon for the frozen app (also embedded in the exe).
+    ("moth.ico", "."),
     # Assembler pseudo-op table loaded at import time by moth.asm.pseudo.
     ("src/moth/asm/PseudoOps.txt", "moth/asm"),
 ]
