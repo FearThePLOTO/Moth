@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Moth IDE
+GenericName=MIPS IDE
+Comment=Assemble and step-debug MIPS programs, instruction by instruction
+Exec=MothIDE
+Icon=moth-ide
+Terminal=false
+Categories=Development;IDE;
+Keywords=mips;assembler;debugger;education;
+StartupWMClass=moth-ide

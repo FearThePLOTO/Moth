@@ -43,6 +43,17 @@ else:
 MAX_TRACE_LINES = 1000
 SP_REGISTER = REGISTER_NAME_TO_NUMBER["$sp"]
 
+
+def _icon_path() -> str | None:
+    candidates = [DIST_DIR / "moth-icon.png", REPO_ROOT / "web" / "public" / "moth-icon.png"]
+    if sys.platform == "win32":
+        candidates.insert(0, REPO_ROOT / "moth.ico")
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
 PROJECT_PRELOAD_EXTENSIONS = {
     ".asm",
     ".s",
@@ -344,7 +355,90 @@ class MothApi:
         self._run_thread: threading.Thread | None = None
         self._last_run: dict | None = None
         self._waiting_for_input = False
+        self._window_maximized = False
+        self._close_confirmed = False
         self._recent = RecentWorkspaces(recent_path)
+
+    # -- frameless window controls (the UI draws its own titlebar) -------
+
+    def _host_is_maximized(self) -> bool:
+        window = self._window
+        if window is None:
+            return self._window_maximized
+        native = getattr(window, "native", None)
+        if native is not None:
+            is_maximized = getattr(native, "isMaximized", None)  # Qt
+            if callable(is_maximized):
+                try:
+                    return bool(is_maximized())
+                except Exception:
+                    pass
+            state = getattr(native, "WindowState", None)  # WinForms enum
+            if state is not None:
+                return "Maximized" in str(state)
+        return self._window_maximized
+
+    def windowMinimize(self) -> bool:
+        if self._window is None:
+            return False
+        try:
+            self._window.minimize()
+            return True
+        except Exception:
+            return False
+
+    def windowToggleMaximize(self) -> bool:
+        if self._window is None:
+            return False
+        try:
+            # The tracked flag wins: a tiling WM may ignore the maximize
+            # request and keep reporting "not maximized" natively.
+            if self._window_maximized or self._host_is_maximized():
+                self._window.restore()
+                self._window_maximized = False
+            else:
+                self._window.maximize()
+                self._window_maximized = True
+            return self._window_maximized
+        except Exception:
+            return False
+
+    def windowIsMaximized(self) -> bool:
+        if self._host_is_maximized():
+            self._window_maximized = True
+        return self._window_maximized
+
+    def windowMove(self, x: int, y: int) -> bool:
+        if self._window is None or isinstance(x, bool) or isinstance(y, bool):
+            return False
+        try:
+            self._window.move(int(x), int(y))
+            return True
+        except Exception:
+            return False
+
+    def windowSetBounds(self, x: int, y: int, width: int, height: int) -> bool:
+        """Resize (keeping the top-left) then move: used by the custom edge
+        resize handles, where the JS side computes the final bounds."""
+        if self._window is None or any(isinstance(v, bool) for v in (x, y, width, height)):
+            return False
+        try:
+            self._window.resize(int(width), int(height))
+            self._window.move(int(x), int(y))
+            return True
+        except Exception:
+            return False
+
+    def windowClose(self) -> bool:
+        """Confirmed close from the UI's own button, after it saved."""
+        self._close_confirmed = True
+        if self._window is None:
+            return False
+        try:
+            self._window.destroy()
+            return True
+        except Exception:
+            return False
 
     def _run_active(self) -> bool:
         return self._run_thread is not None and self._run_thread.is_alive()
@@ -1443,6 +1537,65 @@ def _smoke_test(index: Path, api: MothApi) -> int:
     return 0 if passed else 1
 
 
+def _prepare_qt_app() -> None:
+    """Pin the Qt app-id to `moth-ide` before pywebview creates the app.
+
+    Wayland bars look apps up by app-id, not by the per-window icon; without
+    this the app-id is `python3` (dev) or the binary name (frozen).
+    """
+    if not sys.platform.startswith("linux"):
+        return
+    if os.environ.get("PYWEBVIEW_GUI") not in (None, "qt"):
+        return
+    if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        return
+    try:
+        from qtpy.QtWidgets import QApplication
+    except Exception:
+        return
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication(sys.argv)
+        globals()["_qt_app"] = app  # keep the singleton alive for pywebview
+    app.setApplicationName("moth-ide")
+    app.setDesktopFileName("moth-ide")
+
+
+def _wire_window_chrome(window, api: MothApi) -> None:
+    """Cancel OS closes and re-ask through the UI, which saves then confirms
+    via windowClose. No UI yet means close now, never trap the window."""
+
+    def on_closing() -> bool:
+        if api._close_confirmed:
+            return True
+
+        def ask() -> None:
+            try:
+                prepared = window.evaluate_js(
+                    "window.__mothPrepareClose ? (window.__mothPrepareClose(), true) : false"
+                )
+            except Exception:
+                prepared = False
+            if prepared is not True:
+                api.windowClose()
+
+        threading.Thread(target=ask, daemon=True, name="moth-close").start()
+        return False
+
+    def notify_maximized(value: bool) -> None:
+        api._window_maximized = value
+        try:
+            window.evaluate_js(
+                f"window.__mothSetMaximized && window.__mothSetMaximized({str(value).lower()})"
+            )
+        except Exception:
+            pass
+
+    window.events.closing += on_closing
+    window.events.maximized += lambda: notify_maximized(True)
+    window.events.restored += lambda: notify_maximized(False)
+
+
 def main() -> int:
     if "--moth-file-dialog" in sys.argv:
         # Frozen-build dialog subprocess entry point (see _show_dialog).
@@ -1473,6 +1626,8 @@ def main() -> int:
             width=1440,
             height=900,
             min_size=(1100, 700),
+            frameless=True,
+            easy_drag=False,
             background_color="#0a0a0a",
             text_select=True,
         )
@@ -1490,14 +1645,19 @@ def main() -> int:
             js_api=api,
             width=800,
             height=400,
+            frameless=True,
+            easy_drag=False,
             text_select=True,
         )
         api._window = window
+    _wire_window_chrome(window, api)
+    _prepare_qt_app()
     storage_path = _data_dir() / "webview"
     storage_path.mkdir(parents=True, exist_ok=True)
     webview.start(
         debug=False,
         gui=_gui(),
+        icon=_icon_path(),
         private_mode=False,
         storage_path=str(storage_path),
     )

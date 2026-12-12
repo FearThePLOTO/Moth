@@ -20,7 +20,8 @@ import { MemoryPanel } from './components/debug/MemoryPanel'
 import { useMothStore } from './store/useMothStore'
 import { useCommandRegistry } from './lib/commands'
 import { useKeyboardShortcuts } from './lib/useKeyboardShortcuts'
-import { bridgeSystemTheme, onBridgeReady } from './lib/mothBridge'
+import { bridgeSystemTheme, bridgeWindowClose, onBridgeReady } from './lib/mothBridge'
+import { WindowResizeHandles } from './components/layout/WindowResizeHandles'
 import type { ValueFormat } from './types/moth'
 
 type RightTab = 'state' | 'registers' | 'memory' | 'machinecode'
@@ -125,6 +126,24 @@ export default function App() {
     () => onBridgeReady(() => useMothStore.setState({ bridgeReady: true })),
     [],
   )
+
+  // The Python shell routes every close (our X button, Alt+F4, taskbar)
+  // through here: save everything, then confirm the native close. It also
+  // pushes native maximize/restore changes (Win+Up, double-click) back in.
+  useEffect(() => {
+    const w = window as unknown as {
+      __mothPrepareClose?: () => Promise<void>
+      __mothSetMaximized?: (v: boolean) => void
+    }
+    w.__mothPrepareClose = async () => {
+      if (await useMothStore.getState().saveBeforeClose()) await bridgeWindowClose()
+    }
+    w.__mothSetMaximized = (v: boolean) => useMothStore.setState({ windowMaximized: v })
+    return () => {
+      delete w.__mothPrepareClose
+      delete w.__mothSetMaximized
+    }
+  }, [])
 
   // Apply the persisted theme to the whole document (CSS variables switch).
   const editorTheme = useMothStore((s) => s.editorTheme)
@@ -268,6 +287,7 @@ export default function App() {
         <div className="h-full w-full overflow-hidden bg-[var(--bg)] flex flex-col">
           <EditorPanel registry={commandRegistry} />
         </div>
+        <WindowResizeHandles />
       </div>
     )
   }
@@ -389,6 +409,7 @@ export default function App() {
             )}
           </main>
         </div>
+        <WindowResizeHandles />
         <StatusBar />
         {showShortcutsHelp && <ShortcutsHelpModal />}
         {showSettings && <SettingsModal />}

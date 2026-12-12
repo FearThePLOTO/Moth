@@ -74,3 +74,18 @@ depends = ["lint", "test", "web", "smoke"]
 description = "Build a standalone app folder for this OS in dist/MothIDE"
 depends = ["build"]
 run = "uv run --all-extras --with pyinstaller python -m PyInstaller moth.spec --noconfirm --clean"
+
+[tasks.install-desktop]
+description = "Install the Linux desktop entry and icon so launchers and the bar show the Moth icon (run after packaging)"
+run = """
+set -e
+mkdir -p ~/.local/share/applications ~/.local/share/icons/hicolor/512x512/apps
+cp web/public/moth-icon.png ~/.local/share/icons/hicolor/512x512/apps/moth-ide.png
+EXEC="$PWD/dist/MothIDE/MothIDE"
+if [ ! -x "$EXEC" ]; then EXEC="$(command -v moth-desktop || true)"; fi
+if [ -z "$EXEC" ]; then echo "No built app found: run 'mise run package' first (or install the moth-desktop script)." >&2; exit 1; fi
+sed "s|^Exec=.*|Exec=$EXEC|" packaging/moth-ide.desktop > ~/.local/share/applications/moth-ide.desktop
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then gtk-update-icon-cache -f ~/.local/share/icons/hicolor >/dev/null 2>&1 || true; fi
+echo "Installed moth-ide.desktop (Exec=$EXEC) and the moth-ide icon."
+"""
+run_windows = 'echo Nothing to do: Windows uses the exe icon.'

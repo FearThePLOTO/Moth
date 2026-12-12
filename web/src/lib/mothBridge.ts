@@ -161,6 +161,12 @@ interface BridgeObject {
   createFolder: (path: string) => Promise<BridgeFileResult | string>
   renamePath: (path: string, name: string) => Promise<BridgeFileResult | string>
   deletePath: (path: string) => Promise<BridgeFileResult | string>
+  windowMinimize: () => Promise<boolean>
+  windowToggleMaximize: () => Promise<boolean>
+  windowIsMaximized: () => Promise<boolean>
+  windowMove: (x: number, y: number) => Promise<boolean>
+  windowSetBounds: (x: number, y: number, width: number, height: number) => Promise<boolean>
+  windowClose: () => Promise<boolean>
 }
 
 interface PywebviewApi {
@@ -202,6 +208,12 @@ interface PywebviewApi {
   createFolder: (path: string) => Promise<string>
   renamePath: (path: string, name: string) => Promise<string>
   deletePath: (path: string) => Promise<string>
+  windowMinimize?: () => Promise<boolean>
+  windowToggleMaximize?: () => Promise<boolean>
+  windowIsMaximized?: () => Promise<boolean>
+  windowMove?: (x: number, y: number) => Promise<boolean>
+  windowSetBounds?: (x: number, y: number, width: number, height: number) => Promise<boolean>
+  windowClose?: () => Promise<boolean>
 }
 
 declare global {
@@ -265,6 +277,12 @@ function attachPywebviewBridge(): boolean {
     createFolder: (path) => pyApi.createFolder(path),
     renamePath: (path, name) => pyApi.renamePath(path, name),
     deletePath: (path) => pyApi.deletePath(path),
+    windowMinimize: () => (pyApi.windowMinimize ? pyApi.windowMinimize() : Promise.resolve(false)),
+    windowToggleMaximize: () => (pyApi.windowToggleMaximize ? pyApi.windowToggleMaximize() : Promise.resolve(false)),
+    windowIsMaximized: () => (pyApi.windowIsMaximized ? pyApi.windowIsMaximized() : Promise.resolve(false)),
+    windowMove: (x, y) => (pyApi.windowMove ? pyApi.windowMove(x, y) : Promise.resolve(false)),
+    windowSetBounds: (x, y, w, h) => (pyApi.windowSetBounds ? pyApi.windowSetBounds(x, y, w, h) : Promise.resolve(false)),
+    windowClose: () => (pyApi.windowClose ? pyApi.windowClose() : Promise.resolve(false)),
   }
   window.mothBridge = bridgeObject
   return true
@@ -515,6 +533,42 @@ export async function bridgeRenamePath(path: string, name: string): Promise<Brid
 export async function bridgeDeletePath(path: string): Promise<BridgeFileResult | null> {
   if (!(await initBridge()) || !bridgeObject) return null
   return asFileResult(await bridgeObject.deletePath(path))
+}
+
+// Frameless window chrome: the Python shell owns the native window, the UI
+// draws the buttons. Everything is a no-op outside the desktop shell.
+export function bridgeWindowControlsAvailable(): boolean {
+  return !!bridgeObject?.windowClose
+}
+
+export async function bridgeWindowMinimize(): Promise<boolean> {
+  if (!(await initBridge()) || !bridgeObject) return false
+  return bridgeObject.windowMinimize()
+}
+
+export async function bridgeWindowToggleMaximize(): Promise<boolean> {
+  if (!(await initBridge()) || !bridgeObject) return false
+  return bridgeObject.windowToggleMaximize()
+}
+
+export async function bridgeWindowIsMaximized(): Promise<boolean> {
+  if (!(await initBridge()) || !bridgeObject) return false
+  return bridgeObject.windowIsMaximized()
+}
+
+export async function bridgeWindowMove(x: number, y: number): Promise<boolean> {
+  if (!(await initBridge()) || !bridgeObject) return false
+  return bridgeObject.windowMove(x, y)
+}
+
+export async function bridgeWindowSetBounds(x: number, y: number, width: number, height: number): Promise<boolean> {
+  if (!(await initBridge()) || !bridgeObject) return false
+  return bridgeObject.windowSetBounds(x, y, width, height)
+}
+
+export async function bridgeWindowClose(): Promise<boolean> {
+  if (!(await initBridge()) || !bridgeObject) return false
+  return bridgeObject.windowClose()
 }
 
 export async function bridgeReset(): Promise<BridgeSnapshot | null> {

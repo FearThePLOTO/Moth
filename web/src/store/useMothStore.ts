@@ -183,6 +183,9 @@ interface MothState {
   toggleBreakpoint: (line: number) => void
   toggleDebugSection: () => void
   toggleRegsMemSection: () => void
+  windowMaximized: boolean
+  setWindowMaximized: (v: boolean) => void
+  saveBeforeClose: () => Promise<boolean>
 }
 
 const initialConsole = [
@@ -642,6 +645,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   lintErrors: [],
   runtimeError: null,
   bridgeReady: false,
+  windowMaximized: false,
   waitingForInput: false,
   inputService: null,
   pendingInput: '',
@@ -1040,6 +1044,14 @@ export const useMothStore = create<MothState>((set, get) => ({
   setLintErrors: (errors) => set({ lintErrors: errors }),
   toggleEditorFullscreen: () => set((s) => ({ editorFullscreen: !s.editorFullscreen })),
   setEditorFullscreen: (v) => set({ editorFullscreen: v }),
+  setWindowMaximized: (v) => set({ windowMaximized: v }),
+  saveBeforeClose: async () => {
+    // Every close (our X, Alt+F4, taskbar) lands here: save dirty files, then
+    // flush the workspace so unsaved buffers also survive. False aborts.
+    if (bridgeAvailable() && !(await saveDirtyOpenFiles())) return false
+    saveWorkspaceState(get())
+    return true
+  },
   setCursorPosition: (line, column) => set({ cursorLine: line, cursorColumn: column }),
   assembleBackend: () => {
     if (!isMipsFile(get().fileName)) return
@@ -1366,20 +1378,7 @@ export const useMothStore = create<MothState>((set, get) => ({
 
   saveAllToDisk: () => {
     if (!bridgeAvailable()) return
-    void (async () => {
-      const { files, filePaths, openTabs, code, fileName, binaryFiles } = get()
-      for (const name of openTabs) {
-        const path = filePaths[name]
-        if (!path) continue
-        // Binary buffers need the explicit per-file save prompt.
-        if (binaryFiles[name]) continue
-        const content = name === fileName ? code : (files[name] ?? '')
-        const res = await bridgeSaveFile(path, content, name)
-        if (res && !res.cancelled) {
-          useMothStore.setState((s) => ({ savedFiles: { ...s.savedFiles, [name]: content } }))
-        }
-      }
-    })()
+    void saveDirtyOpenFiles()
   },
 
   reset: () => {
@@ -1793,6 +1792,28 @@ function applyBridgeSnapshot(
       pendingInput: snapshot.waitingForInput ? prev.pendingInput : '',
     }
   })
+}
+
+// Write every dirty open file that has a path. False on the first failure.
+async function saveDirtyOpenFiles(): Promise<boolean> {
+  const { files, filePaths, openTabs, code, fileName, binaryFiles, savedFiles } = useMothStore.getState()
+  for (const name of openTabs) {
+    // Binary buffers need the explicit per-file save prompt.
+    if (binaryFiles[name]) continue
+    const content = name === fileName ? code : (files[name] ?? '')
+    if (savedFiles[name] === content) continue
+    const path = filePaths[name]
+    if (!path) continue
+    const res = await bridgeSaveFile(path, content, name)
+    if (!res || res.cancelled || res.error) {
+      useMothStore.setState((s) => ({
+        consoleLines: [...s.consoleLines, `Error: could not save ${name}${res?.error ? `: ${res.error}` : ''}`],
+      }))
+      return false
+    }
+    useMothStore.setState((s) => ({ savedFiles: { ...s.savedFiles, [name]: content } }))
+  }
+  return true
 }
 
 async function saveActiveFileSilently() {
