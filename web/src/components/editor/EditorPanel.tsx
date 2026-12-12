@@ -7,6 +7,8 @@ import { useMothStore } from '../../store/useMothStore'
 export function EditorPanel({ registry }: { registry: CommandRegistry }) {
   const fileName = useMothStore((s) => s.fileName)
   const openTabs = useMothStore((s) => s.openTabs)
+  const files = useMothStore((s) => s.files)
+  const savedFiles = useMothStore((s) => s.savedFiles)
   const setFileName = useMothStore((s) => s.setFileName)
   const closeTab = useMothStore((s) => s.closeTab)
   const centeredLayout = useMothStore((s) => s.editorCenteredLayout)
@@ -21,6 +23,7 @@ export function EditorPanel({ registry }: { registry: CommandRegistry }) {
         <div className="flex items-end gap-1 min-w-0 flex-1 h-full overflow-x-auto overflow-y-hidden">
         {openTabs.map((tab) => {
           const active = tab === fileName
+          const dirty = savedFiles[tab] !== undefined && files[tab] !== savedFiles[tab]
           return (
             <div
               key={tab}
@@ -33,6 +36,7 @@ export function EditorPanel({ registry }: { registry: CommandRegistry }) {
               <button onClick={() => setFileName(tab)} className="flex items-center gap-2 min-w-0">
                 <span className={`w-2 h-2 rounded-full ${active ? 'bg-[var(--accent)]' : 'bg-transparent border border-[var(--muted-5)]'}`} />
                 <span className="mono max-w-[180px] truncate">{tab}</span>
+                {dirty && <span role="img" aria-label="Unsaved changes" title="Unsaved changes" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--yellow)]" />}
               </button>
               <button
                 onClick={(e) => { e.stopPropagation(); closeTab(tab) }}

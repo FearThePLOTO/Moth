@@ -116,6 +116,8 @@
   --green-line-4: #176b4a;
   --green-line-5: #176b4a;
   --green-line-6: #176b4a;
+  /* Explorer indent guides: visible enough to read the tree, dim enough to ignore. */
+  --tree-guide: #18422f;
   --green-bg: #071a11;
   --green-bg-2: #0e3322;
   --green-bg-3: #050f0a;
@@ -211,6 +213,8 @@
   --green-line-4: #a3c69d;
   --green-line-5: #8fbb88;
   --green-line-6: #9ec493;
+  /* Explorer indent guides: visible enough to read the tree, dim enough to ignore. */
+  --tree-guide: #d3d9cf;
   --green-bg: #e9f4e6;
   --green-bg-2: #dcecd7;
   --green-bg-3: #f1f7ee;

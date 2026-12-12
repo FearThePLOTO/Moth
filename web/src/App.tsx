@@ -60,6 +60,7 @@ export default function App() {
   const [measuredPanelWidth, setMeasuredPanelWidth] = useState<number | null>(null)
   const [terminalHeight, setTerminalHeight] = useState(() => clamp(saved?.terminalHeight ?? DEFAULT_TERMINAL, TERMINAL_MIN, 520))
   const showExplorer = useMothStore((s) => s.showExplorer)
+  const projectPath = useMothStore((s) => s.projectPath)
   const leftView = useMothStore((s) => s.leftView)
   // Right panel is visible only if at least one of its sections is open;
   // each section toggles independently from the activity bar.
@@ -275,7 +276,7 @@ export default function App() {
           <ActivityBar />
           {showExplorer ? (
             <>
-              {leftView === 'search' ? <SearchPanel width={leftWidth} /> : <Explorer width={leftWidth} />}
+              {leftView === 'search' ? <SearchPanel width={leftWidth} /> : <Explorer key={projectPath ?? 'scratch'} width={leftWidth} />}
               <div onMouseDown={startDrag('left')} onDoubleClick={resetSize('left')} className="group relative w-px cursor-col-resize bg-[var(--line)] hover:bg-[var(--line-strong)] active:bg-[var(--line-strong)] transition-colors shrink-0" title="Drag to resize">
                 <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
               </div>

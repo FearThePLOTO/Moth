@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, File, FileCode2, FileJson, FilePlus2, FolderPlus, RefreshCw, Folder, FolderOpen, Pencil, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronsDownUp, File, FileCode2, FileJson, FilePlus2, FolderPlus, RefreshCw, Folder, FolderOpen, Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useMothStore } from '../../store/useMothStore'
 import { CodeOutline } from '../editor/CodeOutline'
@@ -103,6 +103,7 @@ export function Explorer({ width }: { width?: number }) {
   const projectPath = useMothStore((s) => s.projectPath)
   const projectName = useMothStore((s) => s.projectName)
   const projectFiles = useMothStore((s) => s.files)
+  const savedFiles = useMothStore((s) => s.savedFiles)
   const workspaceFiles = useMothStore((s) => s.workspaceFiles)
   const projectFolders = useMothStore((s) => s.projectFolders)
   const setShowWorkspaceChooser = useMothStore((s) => s.setShowWorkspaceChooser)
@@ -114,7 +115,7 @@ export function Explorer({ width }: { width?: number }) {
   const requestConfirm = useMothStore((s) => s.requestConfirm)
 
   const [scratchFolders, setScratchFolders] = useState<string[]>([])
-  const [closedFolders, setClosedFolders] = useState<Set<string>>(new Set())
+  const [openFolders, setOpenFolders] = useState<Set<string>>(new Set())
   const [projectOpen, setProjectOpen] = useState(true)
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -123,6 +124,31 @@ export function Explorer({ width }: { width?: number }) {
   // Workspace files come from the disk scan so files opened from outside the
   // workspace do not appear in its tree.
   const scratchNames = projectPath ? workspaceFiles : Object.keys(projectFiles)
+  const dirtyFiles = new Set(
+    scratchNames.filter((name) => {
+      const saved = savedFiles[name]
+      return saved !== undefined && projectFiles[name] !== undefined && projectFiles[name] !== saved
+    }),
+  )
+  const folderDirty = (folder: string) => {
+    for (const name of dirtyFiles) if (isUnder(name, folder)) return true
+    return false
+  }
+
+  const revealFolder = (folder: string) => {
+    if (!folder) return
+    const parts = folder.split('/')
+    setOpenFolders((prev) => {
+      const next = new Set(prev)
+      for (let i = 1; i <= parts.length; i += 1) next.add(parts.slice(0, i).join('/'))
+      return next
+    })
+  }
+
+  const collapseAll = () => {
+    setOpenFolders(new Set())
+    setMenu(null)
+  }
 
   useEffect(() => {
     const close = () => setMenu(null)
@@ -131,6 +157,7 @@ export function Explorer({ width }: { width?: number }) {
   }, [])
 
   const addFile = (folder = '') => {
+    if (folder) revealFolder(folder)
     if (projectPath) {
       createFile(folder)
       setProjectOpen(true)
@@ -145,6 +172,7 @@ export function Explorer({ width }: { width?: number }) {
   }
 
   const addFolder = (folder = '') => {
+    if (folder) revealFolder(folder)
     if (projectPath) {
       createFolder(folder)
       setProjectOpen(true)
@@ -207,7 +235,7 @@ export function Explorer({ width }: { width?: number }) {
   }
 
   const toggleFolder = (path: string) => {
-    setClosedFolders((prev) => {
+    setOpenFolders((prev) => {
       const next = new Set(prev)
       if (next.has(path)) next.delete(path)
       else next.add(path)
@@ -218,18 +246,32 @@ export function Explorer({ width }: { width?: number }) {
   const renderNode = (node: Node, depth = 0, parent = ''): ReactNode => {
     const path = joinPath(parent, node.name)
     if (node.type === 'folder') {
-      const isOpen = !closedFolders.has(path)
+      const isOpen = openFolders.has(path)
       return (
         <div key={path}>
           <button
             onClick={() => toggleFolder(path)}
             onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, target: path, kind: 'folder' }) }}
-            className="w-[calc(100%-8px)] mx-1 flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left text-[var(--text-soft-2)] hover:bg-[var(--surface-5)]"
-            style={{ paddingLeft: 12 + depth * 12 }}
+            aria-expanded={isOpen}
+            title={path}
+            className="relative w-[calc(100%-8px)] mx-1 flex items-center gap-2 px-2 py-1 rounded-sm text-[13px] text-left text-[var(--text-soft-2)] hover:bg-[var(--surface-5)]"
+            style={{ paddingLeft: 8 + depth * 12 }}
           >
+            {depth > 0 && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-y-0"
+                style={{
+                  left: 8,
+                  width: depth * 12,
+                  backgroundImage: 'repeating-linear-gradient(to right, var(--tree-guide) 0 1px, transparent 1px 12px)',
+                }}
+              />
+            )}
             {isOpen ? <ChevronDown size={14} className="shrink-0 text-[var(--muted)]" /> : <ChevronRight size={14} className="shrink-0 text-[var(--muted)]" />}
             {isOpen ? <FolderOpen size={15} className="shrink-0 text-[var(--green-muted)]" /> : <Folder size={15} className="shrink-0 text-[var(--green-muted)]" />}
-            <span className="mono truncate">{node.name}</span>
+            <span className="mono min-w-0 truncate">{node.name}</span>
+            {folderDirty(path) && <span role="img" aria-label="Unsaved changes" title="Unsaved changes" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--yellow)]" />}
           </button>
           {isOpen && (node.children ?? []).map((child) => renderNode(child, depth + 1, path))}
         </div>
@@ -239,10 +281,11 @@ export function Explorer({ width }: { width?: number }) {
     const Icon = iconFor(node.name)
     const active = path === fileName
     const isRenaming = renaming === path
+    const dirty = dirtyFiles.has(path)
     return (
       <div key={path} onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, target: path, kind: 'file' }) }}>
         {isRenaming ? (
-          <div className="mx-1 px-2 py-1" style={{ paddingLeft: 12 + depth * 12 }}>
+          <div className="mx-1 px-2 py-1" style={{ paddingLeft: 8 + depth * 12 }}>
             <input
               autoFocus
               value={renameValue}
@@ -259,11 +302,25 @@ export function Explorer({ width }: { width?: number }) {
           <button
             onClick={() => (projectPath ? openWorkspaceEntry(path) : setFileName(path))}
             onDoubleClick={() => startRename(path)}
-            className={`w-[calc(100%-8px)] mx-1 flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left ${active ? 'moth-file-active text-[var(--text)]' : 'text-[var(--text-soft-2)] hover:bg-[var(--surface-5)]'}`}
-            style={{ paddingLeft: 12 + depth * 12 }}
+            title={path}
+            className={`relative w-[calc(100%-8px)] mx-1 flex items-center gap-2 px-2 py-1 rounded-sm text-[13px] text-left ${active ? 'moth-file-active text-[var(--text)]' : 'text-[var(--text-soft-2)] hover:bg-[var(--surface-5)]'}`}
+            style={{ paddingLeft: 8 + depth * 12 }}
           >
+            {depth > 0 && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-y-0"
+                style={{
+                  left: 8,
+                  width: depth * 12,
+                  backgroundImage: 'repeating-linear-gradient(to right, var(--tree-guide) 0 1px, transparent 1px 12px)',
+                }}
+              />
+            )}
+            <span aria-hidden className="w-[14px] shrink-0" />
             <Icon size={15} className={active ? 'text-[var(--accent)]' : 'text-[var(--green-muted)]'} />
-            <span className="mono truncate">{node.name}</span>
+            <span className="mono min-w-0 truncate">{node.name}</span>
+            {dirty && <span role="img" aria-label="Unsaved changes" title="Unsaved changes" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--yellow)]" />}
           </button>
         )}
       </div>
@@ -286,16 +343,17 @@ export function Explorer({ width }: { width?: number }) {
 
       <div className="flex-1 min-h-0 overflow-auto" onContextMenu={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, kind: 'root' }) } }}>
         <div
-          className="group flex items-center justify-between px-1.5 py-1 text-[11px] font-semibold text-[var(--text)] hover:bg-[var(--hover)]"
+          className="group flex items-center justify-between px-1.5 py-1.5 text-[12px] font-semibold text-[var(--text)] hover:bg-[var(--hover)]"
         >
-          <button onClick={() => setProjectOpen((v) => !v)} className="flex items-center gap-1 min-w-0 flex-1 text-left">
+          <button onClick={() => setProjectOpen((v) => !v)} aria-expanded={projectOpen} className="flex items-center gap-1 min-w-0 flex-1 text-left">
             {projectOpen ? <ChevronDown size={14} className="shrink-0 text-[var(--muted)]" /> : <ChevronRight size={14} className="shrink-0 text-[var(--muted)]" />}
-            <span className="truncate tracking-[0.02em]">{(projectPath ? (projectName ?? 'PROJECT') : 'MOTH WORKSPACE').toUpperCase()}</span>
+            <span className="truncate tracking-[0.02em]">{projectPath ? (projectName ?? 'Workspace') : 'Moth Workspace'}</span>
           </button>
-          <div className="flex items-center gap-1 text-[var(--muted)] opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+          <div className="flex items-center gap-0.5 text-[var(--muted)]">
             <button onClick={() => addFile()} title="New File" className="p-1 rounded hover:bg-[var(--hover-2)] hover:text-[var(--text)]"><FilePlus2 size={14} /></button>
             <button onClick={() => addFolder()} title="New Folder" className="p-1 rounded hover:bg-[var(--hover-2)] hover:text-[var(--text)]"><FolderPlus size={14} /></button>
             <button onClick={refresh} title="Refresh Explorer" className="p-1 rounded hover:bg-[var(--hover-2)] hover:text-[var(--text)]"><RefreshCw size={14} /></button>
+            <button onClick={collapseAll} title="Collapse All Folders" className="p-1 rounded hover:bg-[var(--hover-2)] hover:text-[var(--text)]"><ChevronsDownUp size={14} /></button>
           </div>
         </div>
 
