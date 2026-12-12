@@ -22,8 +22,10 @@ dev = [
     "ruff>=0.6",
 ]
 ui = [
-    "pywebview[pyside6]>=5; sys_platform == 'linux'",
-    "pywebview>=5; sys_platform != 'linux'",
+    # Pin master for Windows frameless native frame/DWM animation (#1893, #1927, #1892).
+    # Drop this git pin once a pywebview release containing #1893 ships.
+    "pywebview[pyside6] @ git+https://github.com/r0x0r/pywebview@16140684db5131b94572440d2bdec5f6b859751d ; sys_platform == 'linux'",
+    "pywebview @ git+https://github.com/r0x0r/pywebview@16140684db5131b94572440d2bdec5f6b859751d ; sys_platform != 'linux'",
 ]
 
 [tool.setuptools.packages.find]

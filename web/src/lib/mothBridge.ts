@@ -218,7 +218,7 @@ interface PywebviewApi {
 
 declare global {
   interface Window {
-    pywebview?: { api: PywebviewApi }
+    pywebview?: { api: PywebviewApi; platform?: string }
     mothBridge?: BridgeObject
   }
 }
@@ -230,6 +230,12 @@ let lastOutput = ''
 export function bridgeAvailable(): boolean {
   if (typeof window === 'undefined') return false
   return !!window.pywebview?.api
+}
+
+/** Windows pywebview backends keep native frame edge resizing (see #1893). */
+export function bridgeHasNativeWindowResize(): boolean {
+  const platform = typeof window !== 'undefined' ? window.pywebview?.platform : undefined
+  return platform === 'edgechromium' || platform === 'winui3'
 }
 
 // pywebview injects its API after page load and fires `pywebviewready`.

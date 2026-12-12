@@ -1,5 +1,9 @@
 import { useMothStore } from '../../store/useMothStore'
-import { bridgeWindowControlsAvailable, bridgeWindowSetBounds } from '../../lib/mothBridge'
+import {
+  bridgeHasNativeWindowResize,
+  bridgeWindowControlsAvailable,
+  bridgeWindowSetBounds,
+} from '../../lib/mothBridge'
 
 type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 
@@ -22,7 +26,8 @@ const HANDLES: { edge: Edge; className: string }[] = [
 export function WindowResizeHandles() {
   const maximized = useMothStore((s) => s.windowMaximized)
   const bridgeReady = useMothStore((s) => s.bridgeReady)
-  const available = bridgeReady && bridgeWindowControlsAvailable()
+  const available =
+    bridgeReady && bridgeWindowControlsAvailable() && !bridgeHasNativeWindowResize()
 
   if (!available || maximized) return null
 
