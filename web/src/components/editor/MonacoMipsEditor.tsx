@@ -98,6 +98,9 @@ export function MonacoMipsEditor({ onScrollInfo }: { onScrollInfo?: (info: Monac
       cursorBlinking: 'smooth',
       smoothScrolling: true,
       tabSize: 4,
+      // Our editor sits below the app chrome; letting Monaco place the hover
+      // above the line hides its header under the menu bar at the editor top.
+      hover: { above: false },
     })
 
     editor.onDidChangeModelContent(() => {
