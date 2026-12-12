@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -31,6 +32,7 @@ from moth.language import lint_source
 from moth.model import Error
 from moth.registers import REGISTER_NAME_TO_NUMBER
 from moth.state import DATA_START, STACK_START, TEXT_START, State
+from moth.workspace import RecentWorkspaces
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if getattr(sys, "frozen", False):
@@ -193,7 +195,7 @@ REGISTER_ORDER = [
 class MothApi:
     """Exposed to JavaScript as ``window.pywebview.api``."""
 
-    def __init__(self) -> None:
+    def __init__(self, recent_path: Path | None = None) -> None:
         self._debugger: Debugger | None = None
         self._entry = TEXT_START
         self._lock = threading.Lock()
@@ -204,6 +206,7 @@ class MothApi:
         self._run_thread: threading.Thread | None = None
         self._last_run: dict | None = None
         self._waiting_for_input = False
+        self._recent = RecentWorkspaces(recent_path)
 
     def _run_active(self) -> bool:
         return self._run_thread is not None and self._run_thread.is_alive()
@@ -1013,17 +1016,90 @@ class MothApi:
         try:
             result = self._show_dialog(webview.FileDialog.FOLDER)
         except Exception as exc:
-            return json.dumps({"cancelled": True, "error": str(exc)})
+            return _json_error(exc)
         if not result:
             return json.dumps({"cancelled": True})
-        path = Path(result[0])
+        return self.openWorkspace(result[0])
+
+    def openWorkspace(self, path: str) -> str:
+        target = Path(path).expanduser()
+        if not target.is_dir():
+            return _json_error(f"Not a folder: {path}")
+        self._recent.remember(target)
         return json.dumps(
             {
-                "path": str(path),
-                "name": path.name or str(path),
-                "files": _scan_project_files(path),
+                "path": str(target),
+                "name": target.name or str(target),
+                "files": _scan_project_files(target),
             }
         )
+
+    def recentWorkspaces(self) -> str:
+        return json.dumps({"recent": self._recent.load()})
+
+    def forgetWorkspace(self, path: str) -> str:
+        return json.dumps({"recent": self._recent.forget(path)})
+
+    def readFile(self, path: str) -> str:
+        target = Path(path).expanduser()
+        try:
+            content = target.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            return _json_error(exc)
+        return json.dumps({"path": str(target), "name": target.name, "content": content})
+
+    def writeFile(self, path: str, content: str) -> str:
+        target = Path(path).expanduser()
+        try:
+            target.write_text(content, encoding="utf-8")
+        except OSError as exc:
+            return _json_error(exc)
+        return json.dumps({"path": str(target), "name": target.name})
+
+    def createFile(self, path: str) -> str:
+        target = Path(path).expanduser()
+        try:
+            target.touch(exist_ok=False)
+        except OSError as exc:
+            return _json_error(exc)
+        return json.dumps({"path": str(target), "name": target.name})
+
+    def createFolder(self, path: str) -> str:
+        target = Path(path).expanduser()
+        try:
+            target.mkdir()
+        except OSError as exc:
+            return _json_error(exc)
+        return json.dumps({"path": str(target), "name": target.name})
+
+    def renamePath(self, path: str, name: str) -> str:
+        target = Path(path).expanduser()
+        try:
+            dest = target.with_name(name)
+        except ValueError as exc:
+            return _json_error(exc)
+        if dest.exists():
+            return _json_error(f"Already exists: {dest.name}")
+        try:
+            target.rename(dest)
+        except OSError as exc:
+            return _json_error(exc)
+        return json.dumps({"path": str(dest), "name": dest.name, "oldPath": str(target)})
+
+    def deletePath(self, path: str) -> str:
+        target = Path(path).expanduser()
+        try:
+            if target.is_dir():
+                shutil.rmtree(target)
+            else:
+                target.unlink()
+        except OSError as exc:
+            return _json_error(exc)
+        return json.dumps({"path": str(target), "deleted": True})
+
+
+def _json_error(exc: object) -> str:
+    return json.dumps({"cancelled": True, "error": str(exc)})
 
 
 def _gui() -> str | None:
