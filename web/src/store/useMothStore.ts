@@ -6,7 +6,7 @@ import { isMipsFile } from '../lib/fileTypes'
 import {
   bridgeAssemble, bridgeAvailable, bridgeCreateFile, bridgeCreateFolder, bridgeDeletePath,
   bridgeForgetWorkspace, bridgeGetState, bridgeOpenFile, bridgeOpenFolder, bridgeOpenWorkspace,
-  bridgeRecentWorkspaces, bridgeRenamePath, bridgeRenameWorkspace, bridgeReset, bridgeRun,
+  bridgeOpenWorkspaceFile, bridgeReadFile, bridgeRecentWorkspaces, bridgeRenamePath, bridgeRenameWorkspace, bridgeReset, bridgeRun,
   bridgeRunToLine, bridgeRunWithoutDebugging, bridgeSaveFile, bridgeSaveWorkspaceAs, bridgeScanWorkspace, bridgeSetBreakpoints, bridgeStepInto,
   bridgeStepOut, bridgeStepOver, bridgeStop, bridgeSubmitInput, bridgeUpdateWorkspace, bridgeWriteFile,
   getBridgeInstructions, initBridge, takeBridgeOutputDelta,
@@ -40,6 +40,10 @@ interface MothState {
   projectPath: string | null
   projectName: string | null
   projectFolders: string[]
+  /** Every file path shown in the Explorer, source or not. */
+  workspaceFiles: string[]
+  /** Explorer files that should be opened only after a raw-text confirmation. */
+  binaryFiles: Record<string, true>
   /** Saved .moth-workspace file backing this workspace, if any. */
   workspaceFile: string | null
   /** Recent workspace folders, newest first, from the desktop registry. */
@@ -111,7 +115,9 @@ interface MothState {
   submitInput: () => void
   openFileDialog: () => void
   openProjectFolder: () => void
+  openWorkspaceFileDialog: () => void
   openWorkspace: (path: string) => void
+  openWorkspaceEntry: (relative: string) => void
   saveWorkspaceAs: () => void
   renameWorkspace: (name?: string) => void
   refreshWorkspace: () => void
@@ -280,6 +286,8 @@ interface WorkspaceState {
   projectPath: string | null
   projectName: string | null
   projectFolders: string[]
+  workspaceFiles: string[]
+  binaryFiles: Record<string, true>
   workspaceFile: string | null
   files: Record<string, string>
   openTabs: string[]
@@ -313,6 +321,8 @@ function loadWorkspaceState(): Partial<WorkspaceState> {
     if (typeof p.projectPath === 'string' || p.projectPath === null) out.projectPath = p.projectPath ?? null
     if (typeof p.projectName === 'string' || p.projectName === null) out.projectName = p.projectName ?? null
     if (Array.isArray(p.projectFolders)) out.projectFolders = p.projectFolders.filter((x): x is string => typeof x === 'string')
+    if (Array.isArray(p.workspaceFiles)) out.workspaceFiles = p.workspaceFiles.filter((x): x is string => typeof x === 'string')
+    if (p.binaryFiles && typeof p.binaryFiles === 'object') out.binaryFiles = p.binaryFiles as Record<string, true>
     if (typeof p.workspaceFile === 'string' || p.workspaceFile === null) out.workspaceFile = p.workspaceFile ?? null
     if (p.layoutVersion === LAYOUT_VERSION) {
       if (typeof p.showExplorer === 'boolean') out.showExplorer = p.showExplorer
@@ -341,6 +351,8 @@ function saveWorkspaceState(s: MothState) {
       projectPath: s.projectPath,
       projectName: s.projectName,
       projectFolders: s.projectFolders,
+      workspaceFiles: s.workspaceFiles,
+      binaryFiles: s.binaryFiles,
       workspaceFile: s.workspaceFile,
       files: s.files,
       openTabs: s.openTabs,
@@ -412,13 +424,18 @@ function parentPath(relative: string): string {
 }
 
 function uniqueChildName(
-  s: Pick<MothState, 'files' | 'projectFolders'>,
+  s: Pick<MothState, 'files' | 'projectFolders' | 'workspaceFiles'>,
   folder: string,
   base: string,
   ext: string,
 ): string {
   const prefix = folder ? `${folder}/` : ''
   const names = new Set<string>()
+  for (const key of s.workspaceFiles) {
+    if (key.startsWith(prefix) && !key.slice(prefix.length).includes('/')) {
+      names.add(key.slice(prefix.length))
+    }
+  }
   for (const key of Object.keys(s.files)) {
     if (key.startsWith(prefix) && !key.slice(prefix.length).includes('/')) {
       names.add(key.slice(prefix.length))
@@ -445,19 +462,24 @@ function workspaceState(
   const entries = res.files ?? []
   const files: Record<string, string> = {}
   const filePaths: Record<string, string> = {}
+  const workspaceFiles: string[] = []
+  const binaryFiles: Record<string, true> = {}
   for (const entry of entries) {
     const key = entry.relative || entry.name
-    files[key] = entry.content
+    workspaceFiles.push(key)
     filePaths[key] = entry.path
+    if (entry.binary) binaryFiles[key] = true
+    // Only preloaded text files get a buffer; binary and unknown files are
+    // read on demand when the user clicks them.
+    if (entry.content !== undefined) files[key] = entry.content
   }
   const pathToKey: Record<string, string> = {}
   for (const [key, path] of Object.entries(filePaths)) pathToKey[path] = key
+  const readable = entries.filter((entry) => files[entry.relative || entry.name] !== undefined)
   const active =
-    entries.find((entry) => entry.name === 'main.asm') ??
-    entries.find((entry) => /\.asm$/i.test(entry.name)) ??
-    entries.find((entry) => /\.mips$/i.test(entry.name)) ??
-    entries.find((entry) => /\.s$/i.test(entry.name)) ??
-    entries[0]
+    readable.find((entry) => entry.name === 'main.asm') ??
+    readable.find((entry) => isMipsFile(entry.name)) ??
+    readable[0]
   const activeKey = active ? (active.relative || active.name) : ''
   let openTabs = activeKey ? [activeKey] : []
   let fileName = activeKey
@@ -493,6 +515,8 @@ function workspaceState(
   return {
     files,
     filePaths,
+    workspaceFiles,
+    binaryFiles,
     projectFolders: res.folders ?? [],
     openedFiles: Object.keys(files),
     projectPath: res.path ?? null,
@@ -524,6 +548,8 @@ function blankWorkspaceState(): Partial<MothState> {
     projectPath: null,
     projectName: null,
     projectFolders: [],
+    workspaceFiles: [],
+    binaryFiles: {},
     workspaceFile: null,
     filePaths: {},
     currentFilePath: null,
@@ -559,6 +585,24 @@ function applyWorkspace(
   void ensureBridgeAssembled()
 }
 
+function acceptWorkspace(res: BridgeProjectResult) {
+  const s = useMothStore.getState()
+  if (s.projectPath && res.path === s.projectPath) {
+    applyWorkspace(res, s)
+    return
+  }
+  if (s.projectPath && s.openTabs.length > 0) {
+    s.requestConfirm({
+      title: 'Switch workspace',
+      message: `Open "${res.name ?? res.path}" and close the current workspace? Open files and unsaved changes will be lost.`,
+      confirmLabel: 'Switch Workspace',
+      action: () => applyWorkspace(res),
+    })
+    return
+  }
+  applyWorkspace(res)
+}
+
 export const useMothStore = create<MothState>((set, get) => ({
   code: initialWorkspace.code ?? initialFiles['main.asm'],
   fileName: initialWorkspace.fileName ?? 'main.asm',
@@ -568,6 +612,8 @@ export const useMothStore = create<MothState>((set, get) => ({
   projectPath: initialWorkspace.projectPath ?? null,
   projectName: initialWorkspace.projectName ?? null,
   projectFolders: initialWorkspace.projectFolders ?? [],
+  workspaceFiles: initialWorkspace.workspaceFiles ?? [],
+  binaryFiles: initialWorkspace.binaryFiles ?? {},
   workspaceFile: initialWorkspace.workspaceFile ?? null,
   recentWorkspaces: [],
   showWorkspaceChooser: false,
@@ -639,6 +685,59 @@ export const useMothStore = create<MothState>((set, get) => ({
     const currentFilePath = s.filePaths[name] ?? (base === name ? s.currentFilePath : null)
     return { fileName: name, files: { ...files, [name]: code }, code, openTabs, currentFilePath, ...switchFileState(s, name) }
   }),
+  openWorkspaceEntry: (relative) => {
+    const s = get()
+    if (!s.projectPath) {
+      s.setFileName(relative)
+      return
+    }
+    if (s.files[relative] !== undefined) {
+      s.setFileName(relative)
+      return
+    }
+    const path = s.filePaths[relative]
+    if (!path) return
+    const load = () => {
+      void (async () => {
+        const res = await bridgeReadFile(path)
+        if (!res || res.cancelled || res.content === undefined) {
+          useMothStore.setState((state) => ({
+            consoleLines: [...state.consoleLines, `Error: ${res?.error ?? `Could not open ${relative}`}`],
+          }))
+          return
+        }
+        const content = res.content
+        set((state) => ({
+          files: { ...state.files, [state.fileName]: state.code, [relative]: content },
+          filePaths: { ...state.filePaths, [relative]: path },
+          workspaceFiles: state.workspaceFiles.includes(relative)
+            ? state.workspaceFiles
+            : [...state.workspaceFiles, relative],
+          binaryFiles: res.binary
+            ? { ...state.binaryFiles, [relative]: true as const }
+            : state.binaryFiles,
+          openTabs: state.openTabs.includes(relative) ? state.openTabs : [...state.openTabs, relative],
+          fileName: relative,
+          code: content,
+          currentFilePath: path,
+          openedFiles: state.openedFiles.includes(relative)
+            ? state.openedFiles
+            : [...state.openedFiles, relative],
+          ...switchFileState(state, relative),
+        }))
+      })()
+    }
+    if (s.binaryFiles[relative]) {
+      s.requestConfirm({
+        title: 'Open binary file',
+        message: `"${relative}" is not a text file. Open it as raw text?`,
+        confirmLabel: 'Open Anyway',
+        action: load,
+      })
+    } else {
+      load()
+    }
+  },
   setProgramInput: (value) => set({ programInput: value }),
   setPendingInput: (value) => set({ pendingInput: value }),
   createFile: (folder = '') => {
@@ -659,6 +758,9 @@ export const useMothStore = create<MothState>((set, get) => ({
         set({
           files: { ...current.files, [relative]: content },
           filePaths: { ...current.filePaths, [relative]: created.path ?? path },
+          workspaceFiles: current.workspaceFiles.includes(relative)
+            ? current.workspaceFiles
+            : [...current.workspaceFiles, relative],
           openTabs: current.openTabs.includes(relative) ? current.openTabs : [...current.openTabs, relative],
           fileName: relative,
           code: content,
@@ -714,6 +816,10 @@ export const useMothStore = create<MothState>((set, get) => ({
       return {
         files,
         filePaths,
+        workspaceFiles: s.workspaceFiles.map(remap),
+        binaryFiles: Object.fromEntries(
+          Object.entries(s.binaryFiles).map(([key, value]) => [remap(key), value]),
+        ),
         projectFolders: s.projectFolders.map(remap),
         openedFiles: s.openedFiles.map(remap),
         openTabs: s.openTabs.map(remap),
@@ -749,6 +855,10 @@ export const useMothStore = create<MothState>((set, get) => ({
         return {
           files,
           filePaths,
+          workspaceFiles: s.workspaceFiles.map(remap),
+          binaryFiles: Object.fromEntries(
+            Object.entries(s.binaryFiles).map(([key, value]) => [remap(key), value]),
+          ),
           projectFolders: s.projectFolders.map(remap),
           openedFiles: s.openedFiles.map(remap),
           openTabs: s.openTabs.map(remap),
@@ -771,6 +881,10 @@ export const useMothStore = create<MothState>((set, get) => ({
       return {
         files,
         filePaths,
+        workspaceFiles: s.workspaceFiles.filter((key) => !removed(key)),
+        binaryFiles: Object.fromEntries(
+          Object.entries(s.binaryFiles).filter(([key]) => !removed(key)),
+        ),
         projectFolders: s.projectFolders.filter((folder) => !removed(folder)),
         openTabs,
         fileName,
@@ -914,43 +1028,69 @@ export const useMothStore = create<MothState>((set, get) => ({
       }
       const name = res.name ?? 'main.asm'
       const content = res.content
-      assembledSource = null
-      assembledInputsKey = null
-      set((s) => ({
-        files: { ...s.files, [s.fileName]: s.code, [name]: content },
-        fileName: name,
-        code: content,
-        openTabs: s.openTabs.includes(name) ? s.openTabs : [...s.openTabs, name],
-        currentFilePath: res.path ?? null,
-        filePaths: res.path ? { ...s.filePaths, [name]: res.path } : s.filePaths,
-        openedFiles: s.openedFiles.includes(name) ? s.openedFiles : [...s.openedFiles, name],
-        ...switchFileState(s, name),
-      }))
-      await ensureBridgeAssembled()
+      const applyFile = () => {
+        assembledSource = null
+        assembledInputsKey = null
+        set((s) => ({
+          files: { ...s.files, [s.fileName]: s.code, [name]: content },
+          fileName: name,
+          code: content,
+          openTabs: s.openTabs.includes(name) ? s.openTabs : [...s.openTabs, name],
+          currentFilePath: res.path ?? null,
+          filePaths: res.path ? { ...s.filePaths, [name]: res.path } : s.filePaths,
+          binaryFiles: res.binary ? { ...s.binaryFiles, [name]: true as const } : s.binaryFiles,
+          openedFiles: s.openedFiles.includes(name) ? s.openedFiles : [...s.openedFiles, name],
+          ...switchFileState(s, name),
+        }))
+        void ensureBridgeAssembled()
+      }
+      if (res.binary) {
+        get().requestConfirm({
+          title: 'Open binary file',
+          message: `"${name}" is not a text file. Open it as raw text?`,
+          confirmLabel: 'Open Anyway',
+          action: applyFile,
+        })
+        return
+      }
+      applyFile()
     })()
   },
 
   saveToDisk: (saveAs = false) => {
     if (!bridgeAvailable()) return
-    void (async () => {
-      const { code, currentFilePath, fileName } = get()
-      const res = await bridgeSaveFile(saveAs ? null : currentFilePath, code, fileName || 'main.asm')
-      if (!res || res.cancelled) {
-        if (res?.error) {
-          useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${res.error}`] }))
+    const save = () => {
+      void (async () => {
+        const { code, currentFilePath, fileName } = get()
+        const res = await bridgeSaveFile(saveAs ? null : currentFilePath, code, fileName || 'main.asm')
+        if (!res || res.cancelled) {
+          if (res?.error) {
+            useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${res.error}`] }))
+          }
+          return
         }
-        return
-      }
-      const name = res.name ?? fileName
-      const key = saveAs ? name : fileName
-      set((s) => ({
-        currentFilePath: res.path ?? s.currentFilePath,
-        fileName: key,
-        filePaths: res.path ? { ...s.filePaths, [key]: res.path } : s.filePaths,
-        files: { ...s.files, [key]: s.code },
-        openTabs: s.openTabs.includes(key) ? s.openTabs : [...s.openTabs, key],
-      }))
-    })()
+        const name = res.name ?? fileName
+        const key = saveAs ? name : fileName
+        set((s) => ({
+          currentFilePath: res.path ?? s.currentFilePath,
+          fileName: key,
+          filePaths: res.path ? { ...s.filePaths, [key]: res.path } : s.filePaths,
+          files: { ...s.files, [key]: s.code },
+          openTabs: s.openTabs.includes(key) ? s.openTabs : [...s.openTabs, key],
+        }))
+      })()
+    }
+    const { fileName, binaryFiles } = get()
+    if (!saveAs && binaryFiles[fileName]) {
+      get().requestConfirm({
+        title: 'Save binary file',
+        message: `"${fileName}" is binary and was opened as text. Saving replaces its bytes with text.`,
+        confirmLabel: 'Save Anyway',
+        action: save,
+      })
+      return
+    }
+    save()
   },
 
   openProjectFolder: () => {
@@ -963,21 +1103,21 @@ export const useMothStore = create<MothState>((set, get) => ({
         }
         return
       }
-      const s = get()
-      if (s.projectPath && res.path === s.projectPath) {
-        applyWorkspace(res, s)
+      acceptWorkspace(res)
+    })()
+  },
+
+  openWorkspaceFileDialog: () => {
+    if (!bridgeAvailable()) return
+    void (async () => {
+      const res = await bridgeOpenWorkspaceFile()
+      if (!res || res.cancelled) {
+        if (res?.error) {
+          useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${res.error}`] }))
+        }
         return
       }
-      if (s.projectPath && s.openTabs.length > 0) {
-        s.requestConfirm({
-          title: 'Switch workspace',
-          message: `Open "${res.name ?? res.path}" and close the current workspace? Open files and unsaved changes will be lost.`,
-          confirmLabel: 'Switch Workspace',
-          action: () => applyWorkspace(res),
-        })
-        return
-      }
-      applyWorkspace(res)
+      acceptWorkspace(res)
     })()
   },
 
@@ -989,21 +1129,7 @@ export const useMothStore = create<MothState>((set, get) => ({
         useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${res?.error ?? 'Could not open workspace'}`] }))
         return
       }
-      const s = get()
-      if (s.projectPath && res.path === s.projectPath) {
-        applyWorkspace(res, s)
-        return
-      }
-      if (s.projectPath && s.openTabs.length > 0) {
-        s.requestConfirm({
-          title: 'Switch workspace',
-          message: `Open "${res.name ?? res.path}" and close the current workspace? Open files and unsaved changes will be lost.`,
-          confirmLabel: 'Switch Workspace',
-          action: () => applyWorkspace(res),
-        })
-        return
-      }
-      applyWorkspace(res)
+      acceptWorkspace(res)
     })()
   },
 
@@ -1073,12 +1199,20 @@ export const useMothStore = create<MothState>((set, get) => ({
       }
       const nextFiles: Record<string, string> = {}
       const filePaths: Record<string, string> = {}
+      const workspaceFiles: string[] = []
+      const binaryFiles: Record<string, true> = {}
       for (const entry of res.files ?? []) {
         const key = entry.relative || entry.name
+        workspaceFiles.push(key)
+        filePaths[key] = entry.path
+        if (entry.binary) binaryFiles[key] = true
         // Keep the live buffer for tabs that are open; refresh only adds
         // and removes files, it does not clobber unsaved edits.
-        nextFiles[key] = openTabs.includes(key) ? files[key] ?? entry.content : entry.content
-        filePaths[key] = entry.path
+        if (openTabs.includes(key) && files[key] !== undefined) {
+          nextFiles[key] = files[key]
+        } else if (entry.content !== undefined) {
+          nextFiles[key] = entry.content
+        }
       }
       const nextTabs = openTabs.filter((tab) => nextFiles[tab] !== undefined)
       const activeExists = !!fileName && nextFiles[fileName] !== undefined
@@ -1086,6 +1220,8 @@ export const useMothStore = create<MothState>((set, get) => ({
       set((s) => ({
         files: nextFiles,
         filePaths,
+        workspaceFiles,
+        binaryFiles,
         projectFolders: res.folders ?? [],
         openedFiles: Object.keys(nextFiles),
         openTabs: nextTabs,
@@ -1176,10 +1312,12 @@ export const useMothStore = create<MothState>((set, get) => ({
   saveAllToDisk: () => {
     if (!bridgeAvailable()) return
     void (async () => {
-      const { files, filePaths, openTabs, code, fileName } = get()
+      const { files, filePaths, openTabs, code, fileName, binaryFiles } = get()
       for (const name of openTabs) {
         const path = filePaths[name]
         if (!path) continue
+        // Binary buffers need the explicit per-file save prompt.
+        if (binaryFiles[name]) continue
         const content = name === fileName ? code : (files[name] ?? '')
         await bridgeSaveFile(path, content, name)
       }

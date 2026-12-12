@@ -43,7 +43,37 @@ else:
 MAX_TRACE_LINES = 1000
 SP_REGISTER = REGISTER_NAME_TO_NUMBER["$sp"]
 
-PROJECT_EXTENSIONS = {".asm", ".s", ".mips", ".txt", ".json", ".md"}
+PROJECT_PRELOAD_EXTENSIONS = {
+    ".asm",
+    ".s",
+    ".mips",
+    ".txt",
+    ".json",
+    ".md",
+    ".csv",
+    ".log",
+    ".c",
+    ".h",
+    ".cpp",
+    ".hpp",
+    ".py",
+    ".js",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".css",
+    ".html",
+    ".xml",
+    ".yml",
+    ".yaml",
+    ".toml",
+    ".ini",
+    ".cfg",
+    ".sh",
+    ".bat",
+    ".ps1",
+    ".moth-workspace",
+}
 PROJECT_SKIP_DIRS = {
     ".git",
     ".idea",
@@ -54,10 +84,10 @@ PROJECT_SKIP_DIRS = {
     "dist",
     "build",
 }
-MAX_PROJECT_FILES = 200
-MAX_PROJECT_FOLDERS = 200
+MAX_PROJECT_FILES = 2000
+MAX_PROJECT_FOLDERS = 1000
 MAX_PROJECT_FILE_BYTES = 512 * 1024
-MAX_PROJECT_DEPTH = 6
+MAX_PROJECT_DEPTH = 12
 
 
 def _data_dir() -> Path:
@@ -142,8 +172,17 @@ def _system_theme() -> str:
     return "dark"
 
 
+def _is_binary(path: Path) -> bool:
+    """Cheap text/binary guess: a NUL byte in the first 4 KB."""
+    try:
+        with path.open("rb") as handle:
+            return b"\x00" in handle.read(4096)
+    except OSError:
+        return True
+
+
 def _scan_project_tree(root: Path) -> dict:
-    """List supported project files with their text and every folder under root."""
+    """List every file and folder under root, preloading common text files."""
     files: list[dict] = []
     folders: list[str] = []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -153,9 +192,7 @@ def _scan_project_tree(root: Path) -> dict:
         except ValueError:
             continue
         depth = 0 if str(relative_dir) == "." else len(relative_dir.parts)
-        dirnames[:] = sorted(
-            name for name in dirnames if name not in PROJECT_SKIP_DIRS and not name.startswith(".")
-        )
+        dirnames[:] = sorted(name for name in dirnames if name not in PROJECT_SKIP_DIRS)
         if depth and len(folders) < MAX_PROJECT_FOLDERS:
             folders.append(relative_dir.as_posix())
         if depth >= MAX_PROJECT_DEPTH:
@@ -163,23 +200,21 @@ def _scan_project_tree(root: Path) -> dict:
         for filename in sorted(filenames):
             if len(files) >= MAX_PROJECT_FILES:
                 return {"files": files, "folders": folders}
-            if Path(filename).suffix.lower() not in PROJECT_EXTENSIONS:
-                continue
             path = current / filename
-            try:
-                if path.stat().st_size > MAX_PROJECT_FILE_BYTES:
-                    continue
-                content = path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            files.append(
-                {
-                    "path": str(path),
-                    "relative": path.relative_to(root).as_posix(),
-                    "name": filename,
-                    "content": content,
-                }
-            )
+            binary = _is_binary(path)
+            entry = {
+                "path": str(path),
+                "relative": path.relative_to(root).as_posix(),
+                "name": filename,
+                "binary": binary,
+            }
+            if not binary and Path(filename).suffix.lower() in PROJECT_PRELOAD_EXTENSIONS:
+                try:
+                    if path.stat().st_size <= MAX_PROJECT_FILE_BYTES:
+                        entry["content"] = path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    pass
+            files.append(entry)
     return {"files": files, "folders": folders}
 
 
@@ -237,6 +272,21 @@ def _write_workspace_file(
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
+def _preload_tab_contents(files: list[dict], tabs: list[str]) -> None:
+    """Load saved tabs even when their extension is not preloaded."""
+    by_path = {os.path.normcase(entry["path"]): entry for entry in files}
+    for tab in tabs:
+        entry = by_path.get(os.path.normcase(os.path.abspath(os.path.expanduser(tab))))
+        if entry is None or "content" in entry:
+            continue
+        path = Path(entry["path"])
+        try:
+            if path.stat().st_size <= MAX_PROJECT_FILE_BYTES:
+                entry["content"] = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+
+
 def _workspace_result(path: str | Path) -> str:
     target, workspace_file, name = _resolve_workspace(path)
     tree = _scan_project_tree(target)
@@ -252,6 +302,7 @@ def _workspace_result(path: str | Path) -> str:
         result["tabs"] = tabs
         if active:
             result["active"] = active
+        _preload_tab_contents(tree["files"], [*tabs, *([active] if active else [])])
     return json.dumps(result)
 
 
@@ -1067,10 +1118,9 @@ class MothApi:
             return json.dumps({"cancelled": True})
         path = Path(result[0])
         try:
-            content = path.read_text(encoding="utf-8", errors="replace")
+            return json.dumps(_file_payload(path))
         except OSError as exc:
             return json.dumps({"cancelled": True, "error": str(exc)})
-        return json.dumps({"path": str(path), "name": path.name, "content": content})
 
     def saveFile(self, path: str | None, content: str, suggested_name: str | None = None) -> str:
         if not path:
@@ -1105,6 +1155,24 @@ class MothApi:
             result = self._show_dialog(webview.FileDialog.FOLDER)
         except Exception as exc:
             return _json_error(exc)
+        if not result:
+            return json.dumps({"cancelled": True})
+        return self.openWorkspace(result[0])
+
+    def openWorkspaceFile(self) -> str:
+        """Pick a .moth-workspace file directly, like VS Code's Open Workspace."""
+        if self._window is None:
+            return json.dumps({"cancelled": True})
+        import webview
+
+        try:
+            result = self._show_dialog(
+                webview.FileDialog.OPEN,
+                allow_multiple=False,
+                file_types=(f"Moth workspace (*{WORKSPACE_EXTENSION})", "All files (*.*)"),
+            )
+        except Exception as exc:
+            return json.dumps({"cancelled": True, "error": str(exc)})
         if not result:
             return json.dumps({"cancelled": True})
         return self.openWorkspace(result[0])
@@ -1214,10 +1282,9 @@ class MothApi:
     def readFile(self, path: str) -> str:
         target = Path(path).expanduser()
         try:
-            content = target.read_text(encoding="utf-8", errors="replace")
+            return json.dumps(_file_payload(target))
         except OSError as exc:
             return _json_error(exc)
-        return json.dumps({"path": str(target), "name": target.name, "content": content})
 
     def writeFile(self, path: str, content: str) -> str:
         target = Path(path).expanduser()
@@ -1267,6 +1334,15 @@ class MothApi:
         except OSError as exc:
             return _json_error(exc)
         return json.dumps({"path": str(target), "deleted": True})
+
+
+def _file_payload(path: Path) -> dict:
+    return {
+        "path": str(path),
+        "name": path.name,
+        "content": path.read_text(encoding="utf-8", errors="replace"),
+        "binary": _is_binary(path),
+    }
 
 
 def _json_error(exc: object) -> str:

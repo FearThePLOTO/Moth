@@ -3,7 +3,7 @@ import { formatActiveEditor } from './activeEditor'
 import { isMipsFile } from './fileTypes'
 
 export type CommandId =
-  | 'file.new' | 'file.open' | 'file.openFolder' | 'file.workspaces' | 'file.saveWorkspaceAs' | 'file.renameWorkspace' | 'file.closeWorkspace' | 'file.save' | 'file.saveAs' | 'file.saveAll' | 'file.closeTab'
+  | 'file.new' | 'file.open' | 'file.openWorkspaceFile' | 'file.workspaces' | 'file.saveWorkspaceAs' | 'file.renameWorkspace' | 'file.closeWorkspace' | 'file.save' | 'file.saveAs' | 'file.saveAll' | 'file.closeTab'
   | 'edit.undo' | 'edit.redo' | 'edit.find' | 'edit.replace' | 'edit.format'
   | 'view.toggleExplorer' | 'view.toggleTerminal' | 'view.toggleRightPanel'
   | 'view.zoomIn' | 'view.zoomOut' | 'view.resetZoom'
@@ -61,7 +61,7 @@ export function useCommandRegistry(): CommandRegistry {
   const bridgeReady = useMothStore((s) => s.bridgeReady)
   const assembleBackend = useMothStore((s) => s.assembleBackend)
   const openFileDialog = useMothStore((s) => s.openFileDialog)
-  const openProjectFolder = useMothStore((s) => s.openProjectFolder)
+  const openWorkspaceFileDialog = useMothStore((s) => s.openWorkspaceFileDialog)
   const projectPath = useMothStore((s) => s.projectPath)
   const workspaceFile = useMothStore((s) => s.workspaceFile)
   const setShowWorkspaceChooser = useMothStore((s) => s.setShowWorkspaceChooser)
@@ -97,7 +97,7 @@ export function useCommandRegistry(): CommandRegistry {
   const commands: Command[] = [
     { id: 'file.new', label: 'New File', category: 'File', shortcut: 'Ctrl+N', enabled: true, run: () => { createFile() } },
     { id: 'file.open', label: 'Open File...', category: 'File', shortcut: 'Ctrl+O', enabled: bridgeReady, run: () => { openFileDialog() } },
-    { id: 'file.openFolder', label: 'Open Workspace Folder...', category: 'File', shortcut: 'Ctrl+Shift+O', enabled: bridgeReady, run: () => { openProjectFolder() } },
+    { id: 'file.openWorkspaceFile', label: 'Open Workspace from File...', category: 'File', shortcut: 'Ctrl+Shift+O', enabled: bridgeReady, run: () => { openWorkspaceFileDialog() } },
     { id: 'file.workspaces', label: 'Workspaces...', category: 'File', enabled: true, run: () => { setShowWorkspaceChooser(true) } },
     { id: 'file.saveWorkspaceAs', label: 'Save Workspace As...', category: 'File', enabled: bridgeReady && !!projectPath, run: () => { saveWorkspaceAs() } },
     { id: 'file.renameWorkspace', label: 'Rename Workspace...', category: 'File', enabled: bridgeReady && !!workspaceFile, run: () => { renameWorkspace() } },

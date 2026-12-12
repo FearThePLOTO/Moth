@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, FileCode2, FileJson, FilePlus2, FolderPlus, RefreshCw, Folder, FolderOpen, Pencil, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, File, FileCode2, FileJson, FilePlus2, FolderPlus, RefreshCw, Folder, FolderOpen, Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useMothStore } from '../../store/useMothStore'
 import { CodeOutline } from '../editor/CodeOutline'
@@ -7,8 +7,12 @@ type Node = { type: 'file' | 'folder'; name: string; children?: Node[] }
 type MenuState = { x: number; y: number; target?: string; kind: 'root' | 'file' | 'folder' }
 
 function iconFor(name: string) {
-  if (name.endsWith('.json')) return FileJson
-  return FileCode2
+  const ext = name.toLowerCase().split('.').pop() ?? ''
+  if (ext === 'json') return FileJson
+  if (['asm', 's', 'mips', 'txt', 'md', 'c', 'h', 'py', 'js', 'ts', 'tsx', 'jsx', 'html', 'css'].includes(ext)) {
+    return FileCode2
+  }
+  return File
 }
 
 function sortTree(nodes: Node[]): Node[] {
@@ -95,12 +99,13 @@ function uniqueName(names: Set<string>, base: string) {
 export function Explorer({ width }: { width?: number }) {
   const fileName = useMothStore((s) => s.fileName)
   const setFileName = useMothStore((s) => s.setFileName)
+  const openWorkspaceEntry = useMothStore((s) => s.openWorkspaceEntry)
   const projectPath = useMothStore((s) => s.projectPath)
   const projectName = useMothStore((s) => s.projectName)
   const projectFiles = useMothStore((s) => s.files)
-  const filePaths = useMothStore((s) => s.filePaths)
+  const workspaceFiles = useMothStore((s) => s.workspaceFiles)
   const projectFolders = useMothStore((s) => s.projectFolders)
-  const openProjectFolder = useMothStore((s) => s.openProjectFolder)
+  const setShowWorkspaceChooser = useMothStore((s) => s.setShowWorkspaceChooser)
   const createFile = useMothStore((s) => s.createFile)
   const createFolder = useMothStore((s) => s.createFolder)
   const refreshWorkspace = useMothStore((s) => s.refreshWorkspace)
@@ -115,11 +120,9 @@ export function Explorer({ width }: { width?: number }) {
   const [renaming, setRenaming] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
 
-  // Workspace files come from disk paths so files opened from outside the
+  // Workspace files come from the disk scan so files opened from outside the
   // workspace do not appear in its tree.
-  const scratchNames = Object.keys(projectFiles).filter(
-    (key) => !projectPath || filePaths[key]?.startsWith(projectPath),
-  )
+  const scratchNames = projectPath ? workspaceFiles : Object.keys(projectFiles)
 
   useEffect(() => {
     const close = () => setMenu(null)
@@ -254,7 +257,7 @@ export function Explorer({ width }: { width?: number }) {
           </div>
         ) : (
           <button
-            onClick={() => setFileName(path)}
+            onClick={() => (projectPath ? openWorkspaceEntry(path) : setFileName(path))}
             onDoubleClick={() => startRename(path)}
             className={`w-[calc(100%-8px)] mx-1 flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left ${active ? 'moth-file-active text-[var(--text)]' : 'text-[var(--text-soft-2)] hover:bg-[var(--surface-5)]'}`}
             style={{ paddingLeft: 12 + depth * 12 }}
@@ -276,7 +279,7 @@ export function Explorer({ width }: { width?: number }) {
     <aside style={{ width: width ?? 240 }} className="min-w-0 bg-[var(--panel)] moth-sidebar flex flex-col h-full relative">
       <div className="px-4 py-2.5 text-[11px] tracking-[0.12em] text-[var(--muted)] flex items-center justify-between">
         <span>EXPLORER</span>
-        <button onClick={openProjectFolder} title="Open Workspace Folder (desktop)" className="p-1 rounded hover:bg-[var(--hover-2)] hover:text-[var(--text)] text-[var(--green-muted)]">
+        <button onClick={() => setShowWorkspaceChooser(true)} title="Workspaces (desktop)" className="p-1 rounded hover:bg-[var(--hover-2)] hover:text-[var(--text)] text-[var(--green-muted)]">
           <FolderOpen size={14} />
         </button>
       </div>

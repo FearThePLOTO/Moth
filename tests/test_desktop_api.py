@@ -572,7 +572,7 @@ def test_show_dialog_uses_subprocess(monkeypatch):
     assert api._show_dialog(20) is None
 
 
-def test_scan_project_files_skips_noise(tmp_path):
+def test_scan_project_files_lists_everything_but_skips_noise_dirs(tmp_path):
     root = tmp_path / "proj"
     (root / "src").mkdir(parents=True)
     (root / "main.asm").write_text("        li $v0, 1\n", encoding="utf-8")
@@ -583,7 +583,10 @@ def test_scan_project_files_skips_noise(tmp_path):
 
     files = _scan_project_files(root)
 
-    assert {entry["relative"] for entry in files} == {"main.asm", "src/util.txt"}
+    by_name = {entry["relative"]: entry for entry in files}
+    assert set(by_name) == {"main.asm", "src/util.txt", "pic.png"}
+    assert by_name["pic.png"]["binary"] is False
+    assert "content" not in by_name["pic.png"]
     # Without a window (tests/headless) the folder dialog is cancelled.
     assert json.loads(MothApi().openFolder())["cancelled"] is True
 

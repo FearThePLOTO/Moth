@@ -81,6 +81,8 @@ export interface BridgeFileResult {
   path?: string
   name?: string
   content?: string
+  /** True when the file contains NUL bytes and needs an explicit raw open. */
+  binary?: boolean
   error?: string
 }
 
@@ -88,7 +90,8 @@ export interface BridgeProjectFile {
   path: string
   relative: string
   name: string
-  content: string
+  content?: string
+  binary?: boolean
 }
 
 export interface BridgeProjectResult {
@@ -140,6 +143,8 @@ interface BridgeObject {
   saveFile: (path: string | null, content: string, suggestedName: string) => Promise<BridgeFileResult | string>
   openFolder: () => Promise<BridgeProjectResult | string>
   openWorkspace: (path: string) => Promise<BridgeProjectResult | string>
+  openWorkspaceFile: () => Promise<BridgeProjectResult | string>
+  readFile: (path: string) => Promise<BridgeFileResult | string>
   saveWorkspaceAs: (
     folder: string,
     name: string,
@@ -179,6 +184,8 @@ interface PywebviewApi {
   saveFile: (path: string | null, content: string, suggestedName: string) => Promise<string>
   openFolder: () => Promise<string>
   openWorkspace: (path: string) => Promise<string>
+  openWorkspaceFile: () => Promise<string>
+  readFile: (path: string) => Promise<string>
   saveWorkspaceAs: (
     folder: string,
     name: string,
@@ -245,6 +252,8 @@ function attachPywebviewBridge(): boolean {
     saveFile: (path, content, suggestedName) => pyApi.saveFile(path, content, suggestedName),
     openFolder: () => pyApi.openFolder(),
     openWorkspace: (path) => pyApi.openWorkspace(path),
+    openWorkspaceFile: () => pyApi.openWorkspaceFile(),
+    readFile: (path) => pyApi.readFile(path),
     saveWorkspaceAs: (folder, name, tabs, active) => pyApi.saveWorkspaceAs(folder, name, tabs, active),
     updateWorkspace: (path, tabs, active) => pyApi.updateWorkspace(path, tabs, active),
     renameWorkspace: (path, name) => pyApi.renameWorkspace(path, name),
@@ -401,6 +410,11 @@ export async function bridgeOpenFile(): Promise<BridgeFileResult | null> {
   return asFileResult(await bridgeObject.openFile())
 }
 
+export async function bridgeReadFile(path: string): Promise<BridgeFileResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asFileResult(await bridgeObject.readFile(path))
+}
+
 export async function bridgeSaveFile(
   path: string | null,
   content: string,
@@ -413,6 +427,11 @@ export async function bridgeSaveFile(
 export async function bridgeOpenFolder(): Promise<BridgeProjectResult | null> {
   if (!(await initBridge()) || !bridgeObject) return null
   return asProjectResult(await bridgeObject.openFolder())
+}
+
+export async function bridgeOpenWorkspaceFile(): Promise<BridgeProjectResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asProjectResult(await bridgeObject.openWorkspaceFile())
 }
 
 function asProjectResult(raw: BridgeProjectResult | string): BridgeProjectResult {

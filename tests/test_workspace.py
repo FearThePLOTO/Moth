@@ -347,3 +347,73 @@ def test_save_workspace_as_writes_tabs_and_records_it(tmp_path, monkeypatch):
     assert data["active"] == str(main)
     recent = json.loads(api.recentWorkspaces())["recent"]
     assert [entry["path"] for entry in recent] == [str(target.resolve())]
+
+
+def test_saved_workspace_preloads_tabs_with_unknown_extensions(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    readme = root / "README"
+    readme.write_text("hello\n", encoding="utf-8")
+    workspace_file = tmp_path / "saved.moth-workspace"
+    workspace_file.write_text(
+        json.dumps({"folder": str(root), "tabs": [str(readme)], "active": str(readme)}),
+        encoding="utf-8",
+    )
+    api = _api(tmp_path)
+
+    result = json.loads(api.scanWorkspace(str(workspace_file)))
+
+    entry = next(item for item in result["files"] if item["name"] == "README")
+    assert entry["content"] == "hello\n"
+    assert result["tabs"] == [str(readme)]
+    assert result["active"] == str(readme)
+
+
+def test_scan_lists_every_file_and_flags_binary_ones(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "main.asm").write_text("        li $v0, 10\n", encoding="utf-8")
+    (root / "notes.pdf").write_bytes(b"%PDF-1.4\n\x00\x01\x02")
+    (root / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (root / "README").write_text("no extension\n", encoding="utf-8")
+    api = _api(tmp_path)
+
+    result = json.loads(api.scanWorkspace(str(root)))
+
+    by_name = {entry["name"]: entry for entry in result["files"]}
+    assert set(by_name) == {"main.asm", "notes.pdf", "data.csv", "README"}
+    assert by_name["notes.pdf"]["binary"] is True
+    assert "content" not in by_name["notes.pdf"]
+    assert by_name["data.csv"]["binary"] is False
+    assert by_name["data.csv"]["content"].startswith("a,b")
+    # Unknown text extensions are listed but read on demand.
+    assert by_name["README"]["binary"] is False
+    assert "content" not in by_name["README"]
+
+
+def test_read_file_reports_binary_so_the_ui_can_ask(tmp_path):
+    api = _api(tmp_path)
+    pdf = tmp_path / "notes.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n\x00\x01")
+
+    result = json.loads(api.readFile(str(pdf)))
+
+    assert result["binary"] is True
+    assert result["content"].startswith("%PDF-1.4")
+
+
+def test_open_workspace_file_dialog_opens_the_picked_workspace(tmp_path, monkeypatch):
+    root = tmp_path / "proj"
+    root.mkdir()
+    workspace_file = tmp_path / "Course.moth-workspace"
+    workspace_file.write_text(json.dumps({"folder": str(root)}), encoding="utf-8")
+    api = _api(tmp_path)
+    api._window = object()
+    monkeypatch.setattr(api, "_show_dialog", lambda *args, **kwargs: (str(workspace_file),))
+
+    result = json.loads(api.openWorkspaceFile())
+
+    assert result["name"] == "Course"
+    assert result["workspacePath"] == str(workspace_file)
+    recent = json.loads(api.recentWorkspaces())["recent"]
+    assert [entry["path"] for entry in recent] == [str(workspace_file.resolve())]

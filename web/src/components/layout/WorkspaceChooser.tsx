@@ -8,6 +8,7 @@ export function WorkspaceChooser() {
   const openWorkspace = useMothStore((s) => s.openWorkspace)
   const openProjectFolder = useMothStore((s) => s.openProjectFolder)
   const forgetRecentWorkspace = useMothStore((s) => s.forgetRecentWorkspace)
+  const openWorkspaceFileDialog = useMothStore((s) => s.openWorkspaceFileDialog)
   const setShowWorkspaceChooser = useMothStore((s) => s.setShowWorkspaceChooser)
   const bridgeReady = useMothStore((s) => s.bridgeReady)
   const projectPath = useMothStore((s) => s.projectPath)
@@ -99,12 +100,20 @@ export function WorkspaceChooser() {
 
         <div className="flex items-center gap-2 px-4 py-3 border-t border-[var(--line)] shrink-0">
           <button
-            onClick={() => openProjectFolder()}
+            onClick={() => openWorkspaceFileDialog()}
             disabled={!bridgeReady}
             className="flex items-center gap-2 rounded-md border border-[var(--green-line-3)] bg-[var(--green-tag)] px-3 py-1.5 text-[12px] text-[var(--green-text)] hover:bg-[var(--green-strong)] disabled:opacity-50 disabled:cursor-default"
           >
             <FolderOpen size={14} />
-            Open Folder...
+            Open Workspace File...
+          </button>
+          <button
+            onClick={() => openProjectFolder()}
+            disabled={!bridgeReady}
+            className="flex items-center gap-2 rounded-md border border-[var(--line-strong)] px-3 py-1.5 text-[12px] text-[var(--text-2)] hover:bg-[var(--hover)] disabled:opacity-50 disabled:cursor-default"
+          >
+            <Folder size={14} />
+            New from Folder...
           </button>
           <button
             onClick={close}
