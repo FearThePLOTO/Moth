@@ -8,7 +8,7 @@ import {
   bridgeRunToLine, bridgeRunWithoutDebugging, bridgeSaveFile, bridgeSetBreakpoints, bridgeStepInto,
   bridgeStepOut, bridgeStepOver, bridgeStop, bridgeSubmitInput,
   getBridgeInstructions, initBridge, takeBridgeOutputDelta,
-  type BridgeCallFrame, type BridgeInstruction, type BridgeSnapshot, type LintError,
+  type BridgeCallFrame, type BridgeInstruction, type BridgeRuntimeError, type BridgeSnapshot, type LintError, type ProblemEntry,
 } from '../lib/mothBridge'
 
 export type TerminalTab = 'TERMINAL' | 'PROBLEMS' | 'DEBUG CONSOLE'
@@ -24,6 +24,8 @@ interface MothState {
   machineCode: BridgeInstruction[]
   /** Diagnostics from the real assembler for the buffer being edited. */
   lintErrors: LintError[]
+  /** Located runtime error from the last snapshot, null when clean. */
+  runtimeError: BridgeRuntimeError | null
   bridgeReady: boolean
   waitingForInput: boolean
   inputService: number | null
@@ -58,7 +60,7 @@ interface MothState {
   showDebugSection: boolean
   showRegsMemSection: boolean
   leftView: 'explorer' | 'search'
-  revealRequest: { file: string; line: number; nonce: number } | null
+  revealRequest: { file: string; line: number; column: number; nonce: number } | null
   searchHighlight: { query: string; caseSensitive: boolean; wholeWord: boolean; useRegex: boolean } | null
   searchMode: 'find' | 'replace'
   statusMessage: string | null
@@ -95,7 +97,7 @@ interface MothState {
   toggleShortcutsHelp: () => void
   setShowSettings: (v: boolean) => void
   toggleSettings: () => void
-  requestReveal: (file: string, line: number) => void
+  requestReveal: (file: string, line: number, column?: number) => void
   setSearchHighlight: (h: { query: string; caseSensitive: boolean; wholeWord: boolean; useRegex: boolean } | null) => void
   increaseFontSize: () => void
   decreaseFontSize: () => void
@@ -310,6 +312,28 @@ const initialWorkspace = loadWorkspaceState()
 const initialShowDebugSection = initialWorkspace.showDebugSection ?? true
 const initialShowRegsMemSection = initialWorkspace.showDebugSection === false ? (initialWorkspace.showRegsMemSection ?? false) : false
 
+// The one problems list: assembler diagnostics plus the located runtime
+// error. Editor markers, the Problems tab, and the status bar all read it.
+export function getProblems(s: Pick<MothState, 'lintErrors' | 'runtimeError'>): ProblemEntry[] {
+  const runtime = s.runtimeError
+  if (!runtime) return s.lintErrors
+  if (runtime.line === null) {
+    return [
+      ...s.lintErrors,
+      { line: null, column: 1, length: 1, message: runtime.message, address: runtime.address },
+    ]
+  }
+  return [
+    ...s.lintErrors,
+    {
+      line: runtime.line,
+      column: runtime.column ?? 1,
+      length: runtime.length ?? 1,
+      message: runtime.message,
+    },
+  ]
+}
+
 // Breakpoints belong to the source file. Save the outgoing list, load the
 // incoming one, and drop machine output that belonged to the old file.
 function switchFileState(s: MothState, name: string) {
@@ -319,6 +343,7 @@ function switchFileState(s: MothState, name: string) {
     breakpointMap,
     breakpoints: breakpointMap[name] ?? [],
     lintErrors: [] as LintError[],
+    runtimeError: null as BridgeRuntimeError | null,
     machineCode: [],
     currentLine: null,
     currentInstruction: '-',
@@ -338,6 +363,7 @@ export const useMothStore = create<MothState>((set, get) => ({
   projectName: initialWorkspace.projectName ?? null,
   machineCode: [],
   lintErrors: [],
+  runtimeError: null,
   bridgeReady: false,
   waitingForInput: false,
   inputService: null,
@@ -390,7 +416,9 @@ export const useMothStore = create<MothState>((set, get) => ({
   cursorLine: 1,
   cursorColumn: 1,
 
-  setCode: (code) => set((s) => ({ code, files: { ...s.files, [s.fileName]: code } })),
+  // Editing the buffer invalidates the located runtime error (its line may
+  // have changed); the next run/assemble reports a fresh one.
+  setCode: (code) => set((s) => ({ code, files: { ...s.files, [s.fileName]: code }, runtimeError: null })),
   setFileName: (name) => set((s) => {
     const files = { ...s.files, [s.fileName]: s.code }
     const code = files[name] ?? `# ${name}\n`
@@ -408,7 +436,7 @@ export const useMothStore = create<MothState>((set, get) => ({
     const existing = new Set([...Object.keys(s.files), ...s.openTabs])
     while (existing.has(name)) { i += 1; name = `${base}-${i}.asm` }
     const files = { ...s.files, [s.fileName]: s.code, [name]: '# New MIPS file\n' }
-    return { files, openTabs: [...s.openTabs, name], fileName: name, code: files[name], currentFilePath: null }
+    return { files, openTabs: [...s.openTabs, name], fileName: name, code: files[name], currentFilePath: null, ...switchFileState(s, name) }
   }),
   closeTab: (name) => set((s) => {
     const idx = s.openTabs.indexOf(name)
@@ -419,7 +447,7 @@ export const useMothStore = create<MothState>((set, get) => ({
     // otherwise the red ✕ would keep pointing at a file that is gone.
     const breakpointMap = { ...s.breakpointMap }
     delete breakpointMap[name]
-    const diagnostics = s.fileName === name ? { lintErrors: [] as LintError[] } : {}
+    const diagnostics = s.fileName === name ? { lintErrors: [] as LintError[], runtimeError: null as BridgeRuntimeError | null } : {}
     if (openTabs.length === 0) {
       return { openTabs: [], fileName: '', code: '', files, currentFilePath: null, breakpointMap, breakpoints: [], ...diagnostics }
     }
@@ -446,14 +474,14 @@ export const useMothStore = create<MothState>((set, get) => ({
   toggleShortcutsHelp: () => set((s) => ({ showShortcutsHelp: !s.showShortcutsHelp })),
   setShowSettings: (v) => set({ showSettings: v }),
   toggleSettings: () => set((s) => ({ showSettings: !s.showSettings })),
-  requestReveal: (file, line) => set((s) => ({
+  requestReveal: (file, line, column = 1) => set((s) => ({
     ...(() => {
       const files = { ...s.files, [s.fileName]: s.code }
       const code = files[file] ?? s.code
       const openTabs = s.openTabs.includes(file) ? s.openTabs : [...s.openTabs, file]
       return { files: { ...files, [file]: code }, fileName: file, code, openTabs, currentFilePath: s.filePaths[file] ?? null, ...switchFileState(s, file) }
     })(),
-    revealRequest: { file, line, nonce: Date.now() },
+    revealRequest: { file, line, column, nonce: Date.now() },
   })),
   setSearchHighlight: (h) => set({ searchHighlight: h }),
 
@@ -604,6 +632,7 @@ export const useMothStore = create<MothState>((set, get) => ({
         currentLine: null,
         currentInstruction: '-',
         lintErrors: [],
+        runtimeError: null,
       })
       await ensureBridgeAssembled()
     })()
@@ -1000,6 +1029,7 @@ function applyBridgeSnapshot(snapshot: BridgeSnapshot, mode: 'assemble' | 'step'
       consoleLines: [...prev.consoleLines, ...trace, ...outLines, ...errLines, ...finishedLine],
       changedRegs: isReset ? [] : changed,
       stepIndex: isReset ? 0 : prev.stepIndex + counted,
+      runtimeError: snapshot.runtimeError ?? null,
       status: bridgeRunStatus(snapshot.status),
       showTerminal: snapshot.waitingForInput ? true : prev.showTerminal,
       waitingForInput: !!snapshot.waitingForInput,
@@ -1026,7 +1056,7 @@ async function ensureBridgeAssembled(): Promise<boolean> {
     // Surface the assembler's diagnostics everywhere the user looks: the
     // Problems panel and status bar read lintErrors, the editor draws markers
     // from the same list, and we jump to the first broken line.
-    current.requestReveal(current.fileName, errors[0].line)
+    current.requestReveal(current.fileName, errors[0].line, errors[0].column)
     useMothStore.setState((s) => ({
       status: 'error',
       machineCode: [],
@@ -1047,6 +1077,7 @@ async function ensureBridgeAssembled(): Promise<boolean> {
       inputService: null,
       pendingInput: '',
       lintErrors: errors,
+      runtimeError: null,
       statusMessage: `Assemble failed: ${errors.length} error${errors.length === 1 ? '' : 's'}`,
       // Open the panel on the Problems tab so a failed Run always shows the
       // reason instead of silently leaving the user in the terminal.
@@ -1071,6 +1102,7 @@ async function ensureBridgeAssembled(): Promise<boolean> {
   useMothStore.setState((s) => ({
     machineCode: res.instructions ?? [],
     lintErrors: [],
+    runtimeError: null,
     statusMessage: null,
     // Coming back from a failed assemble, show the program output again.
     terminalTab: s.terminalTab === 'PROBLEMS' ? 'TERMINAL' : s.terminalTab,

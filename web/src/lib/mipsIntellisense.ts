@@ -74,6 +74,21 @@ function contextAt(model: Monaco.editor.ITextModel, position: Monaco.Position): 
   }
 }
 
+function codeBlock(lines: string[]): string {
+  return ['```', ...lines, '```'].join('\n')
+}
+
+// Monaco caps hovers at 250px tall, so long form lists would clip. Six rows
+// plus the header stay inside that, and the rest is counted instead.
+const MAX_FORM_ROWS = 6
+
+function formsSection(title: string, forms: { syntax: string }[]): string[] {
+  const shown = forms.slice(0, MAX_FORM_ROWS)
+  const hidden = forms.length - shown.length
+  const heading = hidden > 0 ? `${title} · ${hidden} more` : title
+  return ['', `**${heading}**`, '', codeBlock(shown.map((form) => form.syntax))]
+}
+
 function instructionDoc(item: IsaInstruction): string {
   const encoding =
     item.format === 'R'
@@ -82,35 +97,30 @@ function instructionDoc(item: IsaInstruction): string {
   const lines = [
     `**${item.mnemonic}** · ${encoding}`,
     '',
-    '```mips',
-    item.mnemonic + (item.syntax ? ` ${item.syntax}` : ''),
-    '```',
+    `\`${item.mnemonic}${item.syntax ? ` ${item.syntax}` : ''}\``,
     '',
     item.description,
   ]
   if (item.pseudoForms.length > 0) {
-    lines.push('', '**Pseudo forms**')
-    for (const form of item.pseudoForms) {
-      lines.push(`- \`${form.syntax}\`${form.description ? `: ${form.description}` : ''}`)
-    }
+    lines.push(...formsSection('Pseudo forms', item.pseudoForms))
   }
   return lines.join('\n')
 }
 
 function pseudoDoc(item: IsaPseudoInstruction): string {
+  // Prefer the form whose description the engine uses for the whole pseudo op,
+  // so the signature and the sentence below it describe the same form.
+  const primary = item.forms.find((form) => form.description === item.description) ?? item.forms[0]
+  const others = item.forms.filter((form) => form !== primary)
   const lines = [
-    `**${item.mnemonic}** · pseudo-instruction`,
+    `**${item.mnemonic}** · pseudo`,
     '',
-    '```mips',
-    item.forms[0]?.syntax ?? item.mnemonic,
-    '```',
+    `\`${primary?.syntax ?? item.mnemonic}\``,
     '',
     item.description,
-    '',
-    '**All supported forms**',
   ]
-  for (const form of item.forms) {
-    lines.push(`- \`${form.syntax}\`${form.description ? `: ${form.description}` : ''}`)
+  if (others.length > 0) {
+    lines.push(...formsSection('Other forms', others))
   }
   return lines.join('\n')
 }
@@ -119,9 +129,7 @@ function directiveDoc(item: IsaDirective): string {
   return [
     `**${item.name}** · directive`,
     '',
-    '```mips',
-    `${item.name}${item.arguments ? ` ${item.arguments}` : ''}`,
-    '```',
+    `\`${item.name}${item.arguments ? ` ${item.arguments}` : ''}\``,
     '',
     item.description,
     '',
@@ -253,68 +261,6 @@ function isSyscallSetup(code: string): boolean {
   return /^\s*(?:[A-Za-z_.$][\w.$]*\s*:\s*)?(?:li|addi)\s+\$v0\s*,\s*(?:\$zero\s*,\s*)?[^,]*$/i.test(
     code,
   )
-}
-
-function instructionContents(item: IsaInstruction): Monaco.IMarkdownString[] {
-  const encoding =
-    item.format === 'R'
-      ? `R-type · opcode 0x${hex(item.opcode)} · funct 0x${hex(item.funct ?? 0)}`
-      : `${item.format}-type · opcode 0x${hex(item.opcode)}`
-  const contents: Monaco.IMarkdownString[] = [
-    { value: `**${item.mnemonic}** · ${encoding}` },
-    {
-      value: `\`\`\`mips\n${item.mnemonic}${item.syntax ? ` ${item.syntax}` : ''}\n\`\`\``,
-    },
-    { value: item.description },
-  ]
-  if (item.pseudoForms.length > 0) {
-    contents.push({
-      value:
-        '**Pseudo forms**\n' +
-        item.pseudoForms.map((form) => `- \`${form.syntax}\``).join('\n'),
-    })
-  }
-  return contents
-}
-
-function pseudoContents(item: IsaPseudoInstruction): Monaco.IMarkdownString[] {
-  const contents: Monaco.IMarkdownString[] = [
-    { value: `**${item.mnemonic}** · pseudo-instruction` },
-    { value: `\`\`\`mips\n${item.forms[0]?.syntax ?? item.mnemonic}\n\`\`\`` },
-    { value: item.description },
-  ]
-  if (item.forms.length > 1) {
-    contents.push({
-      value:
-        '**All supported forms**\n' +
-        item.forms.map((form) => `- \`${form.syntax}\``).join('\n'),
-    })
-  }
-  return contents
-}
-
-function directiveContents(item: IsaDirective): Monaco.IMarkdownString[] {
-  return [
-    { value: `**${item.name}** · directive` },
-    {
-      value: `\`\`\`mips\n${item.name}${item.arguments ? ` ${item.arguments}` : ''}\n\`\`\``,
-    },
-    { value: item.description },
-    { value: `Segment: \`${item.section}\`` },
-  ]
-}
-
-function registerContents(item: IsaRegister): Monaco.IMarkdownString[] {
-  const contents: Monaco.IMarkdownString[] = [
-    { value: `**${item.name}** · register ${item.number}` },
-    { value: item.description },
-  ]
-  if (item.aliases.length > 0) {
-    contents.push({
-      value: `Aliases: ${item.aliases.map((alias) => `\`${alias}\``).join(', ')}`,
-    })
-  }
-  return contents
 }
 
 type FormattedLine =
@@ -475,7 +421,7 @@ export function registerMipsIntellisense(monaco: typeof Monaco, languageId: stri
         if (!register) return null
         return {
           range: new monaco.Range(position.lineNumber, start, position.lineNumber, end + 1),
-          contents: registerContents(register),
+          contents: [{ value: registerDoc(register) }],
         }
       }
 
@@ -490,13 +436,13 @@ export function registerMipsIntellisense(monaco: typeof Monaco, languageId: stri
       )
 
       const instruction = instructionByName.get(word)
-      if (instruction) return { range, contents: instructionContents(instruction) }
+      if (instruction) return { range, contents: [{ value: instructionDoc(instruction) }] }
 
       const pseudo = pseudoByName.get(word)
-      if (pseudo) return { range, contents: pseudoContents(pseudo) }
+      if (pseudo) return { range, contents: [{ value: pseudoDoc(pseudo) }] }
 
       const directive = directiveByName.get(word.startsWith('.') ? word : `.${word}`)
-      if (directive) return { range, contents: directiveContents(directive) }
+      if (directive) return { range, contents: [{ value: directiveDoc(directive) }] }
 
       return null
     },

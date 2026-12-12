@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X, Maximize2, Minimize2, Copy } from 'lucide-react'
-import { useMothStore, type TerminalTab } from '../../store/useMothStore'
+import { getProblems, useMothStore, type TerminalTab } from '../../store/useMothStore'
+import type { ProblemEntry } from '../../lib/mothBridge'
 
 const TABS: TerminalTab[] = ['TERMINAL', 'PROBLEMS', 'DEBUG CONSOLE']
 
@@ -16,6 +17,15 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
   const setPendingInput = useMothStore((s) => s.setPendingInput)
   const submitInput = useMothStore((s) => s.submitInput)
   const lintErrors = useMothStore((s) => s.lintErrors)
+  const runtimeError = useMothStore((s) => s.runtimeError)
+  const problems = getProblems({ lintErrors, runtimeError })
+  const formatProblem = (error: ProblemEntry) =>
+    error.line === null ? error.message : `Line ${error.line}, Col ${error.column}: ${error.message}`
+  const [problemFilter, setProblemFilter] = useState('')
+  const filterQuery = problemFilter.trim().toLowerCase()
+  const filteredProblems = filterQuery
+    ? problems.filter((error) => formatProblem(error).toLowerCase().includes(filterQuery))
+    : problems
   const fileName = useMothStore((s) => s.fileName)
   const requestReveal = useMothStore((s) => s.requestReveal)
   const tab = useMothStore((s) => s.terminalTab)
@@ -53,7 +63,7 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
   const copyPanel = () => {
     const text =
       tab === 'PROBLEMS'
-        ? lintErrors.map((error) => `Line ${error.line}, Col ${error.column}: ${error.message}`).join('\n')
+        ? filteredProblems.map((error) => formatProblem(error)).join('\n')
         : tab === 'DEBUG CONSOLE'
           ? debugLines.join('\n')
           : terminalLines.join('\n')
@@ -81,13 +91,13 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
               }`}
             >
               {t}
-              {t === 'PROBLEMS' && lintErrors.length > 0 && (
+              {t === 'PROBLEMS' && problems.length > 0 && (
                 <span
                   className={`ml-1.5 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full text-[10px] leading-none ${
                     active ? 'bg-[var(--red)] text-[var(--surface)]' : 'bg-[var(--red-bg)] text-[var(--red)]'
                   }`}
                 >
-                  {lintErrors.length}
+                  {problems.length}
                 </span>
               )}
             </button>
@@ -105,17 +115,40 @@ export function TerminalPanel({ height = 190, maximized = false }: { height?: nu
       </div>
       <div ref={ref} className="flex-1 min-h-0 overflow-auto p-3 mono text-[12px] leading-6">
         {tab === 'PROBLEMS' ? (
-          lintErrors.length > 0 ? (
-            lintErrors.map((error, i) => (
-              <button
-                key={`${error.line}:${error.column}:${i}`}
-                type="button"
-                onClick={() => requestReveal(fileName, error.line)}
-                className="block w-full text-left text-[var(--red)] hover:text-[var(--red-bright-2)] hover:underline"
-              >
-                Line {error.line}, Col {error.column}: {error.message}
-              </button>
-            ))
+          problems.length > 0 ? (
+            <>
+              <input
+                value={problemFilter}
+                onChange={(e) => setProblemFilter(e.target.value)}
+                placeholder="Filter"
+                aria-label="Filter problems"
+                className="mb-2 w-full bg-[var(--surface-2)] border border-[var(--line)] rounded px-2 py-1 text-[11px] text-[var(--text)] outline-none"
+              />
+              {filteredProblems.map((error, i) => {
+                if (error.line === null) {
+                  return (
+                    <div
+                      key={`${error.line}:${error.column}:${error.length}:${i}`}
+                      title={error.address !== undefined ? `0x${error.address.toString(16).padStart(8, '0')}` : undefined}
+                      className="text-[var(--red)]"
+                    >
+                      {formatProblem(error)}
+                    </div>
+                  )
+                }
+                const line = error.line
+                return (
+                  <button
+                    key={`${line}:${error.column}:${error.length}:${i}`}
+                    type="button"
+                    onClick={() => requestReveal(fileName, line, error.column)}
+                    className="block w-full text-left text-[var(--red)] hover:text-[var(--red-bright-2)] hover:underline"
+                  >
+                    {formatProblem(error)}
+                  </button>
+                )
+              })}
+            </>
           ) : (
             <></>
           )
