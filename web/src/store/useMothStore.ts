@@ -8,7 +8,7 @@ import {
   bridgeForgetWorkspace, bridgeGetState, bridgeOpenFile, bridgeOpenFolder, bridgeOpenWorkspace,
   bridgeRecentWorkspaces, bridgeRenamePath, bridgeRenameWorkspace, bridgeReset, bridgeRun,
   bridgeRunToLine, bridgeRunWithoutDebugging, bridgeSaveFile, bridgeSaveWorkspaceAs, bridgeScanWorkspace, bridgeSetBreakpoints, bridgeStepInto,
-  bridgeStepOut, bridgeStepOver, bridgeStop, bridgeSubmitInput, bridgeWriteFile,
+  bridgeStepOut, bridgeStepOver, bridgeStop, bridgeSubmitInput, bridgeUpdateWorkspace, bridgeWriteFile,
   getBridgeInstructions, initBridge, takeBridgeOutputDelta,
   type BridgeCallFrame, type BridgeInstruction, type BridgeProjectResult, type BridgeRecentWorkspace,
   type BridgeRuntimeError, type BridgeSnapshot, type LintError, type ProblemEntry,
@@ -450,6 +450,8 @@ function workspaceState(
     files[key] = entry.content
     filePaths[key] = entry.path
   }
+  const pathToKey: Record<string, string> = {}
+  for (const [key, path] of Object.entries(filePaths)) pathToKey[path] = key
   const active =
     entries.find((entry) => entry.name === 'main.asm') ??
     entries.find((entry) => /\.asm$/i.test(entry.name)) ??
@@ -461,18 +463,32 @@ function workspaceState(
   let fileName = activeKey
   let code = active?.content ?? ''
   let currentFilePath = active?.path ?? null
+  // A saved workspace file carries its own tab list, so it wins over the
+  // generic session state.
+  const savedTabs = (res.tabs ?? [])
+    .map((path) => pathToKey[path])
+    .filter((key): key is string => !!key && files[key] !== undefined)
+  if (savedTabs.length > 0) {
+    openTabs = savedTabs
+    const savedActive = res.active ? pathToKey[res.active] : undefined
+    fileName = savedActive && savedTabs.includes(savedActive) ? savedActive : savedTabs[0]
+    code = files[fileName] ?? ''
+    currentFilePath = filePaths[fileName] ?? null
+  }
   if (preserve) {
     // Reopening the previous workspace: keep its open tabs and any unsaved
     // buffers, but drop tabs whose files are gone from disk.
     const keptTabs = preserve.openTabs.filter((tab) => files[tab] !== undefined)
     for (const tab of keptTabs) files[tab] = preserve.files[tab] ?? files[tab]
-    if (keptTabs.length > 0) {
+    if (savedTabs.length === 0 && keptTabs.length > 0) {
       openTabs = keptTabs
-      fileName =
-        preserve.fileName && files[preserve.fileName] !== undefined ? preserve.fileName : keptTabs[0]
-      code = files[fileName] ?? ''
-      currentFilePath = filePaths[fileName] ?? null
+      fileName = keptTabs[0]
     }
+    if (openTabs.includes(preserve.fileName) && files[preserve.fileName] !== undefined) {
+      fileName = preserve.fileName
+    }
+    code = files[fileName] ?? ''
+    currentFilePath = filePaths[fileName] ?? null
   }
   return {
     files,
@@ -537,6 +553,7 @@ function applyWorkspace(
 ) {
   assembledSource = null
   assembledInputsKey = null
+  workspaceSynced = true
   useMothStore.setState(workspaceState(res, preserve))
   void useMothStore.getState().loadRecentWorkspaces()
   void ensureBridgeAssembled()
@@ -991,10 +1008,20 @@ export const useMothStore = create<MothState>((set, get) => ({
   },
 
   saveWorkspaceAs: () => {
-    const { projectPath, projectName, openTabs } = get()
+    const state = get()
+    const { projectPath, projectName, openTabs } = state
     if (!projectPath || !bridgeAvailable()) return
+    const tabs = state.openTabs
+      .map((tab) => state.filePaths[tab])
+      .filter((path): path is string => !!path)
+    const active = state.fileName ? state.filePaths[state.fileName] ?? null : null
     void (async () => {
-      const res = await bridgeSaveWorkspaceAs(projectPath, projectName ?? 'workspace')
+      const res = await bridgeSaveWorkspaceAs(
+        projectPath,
+        projectName ?? 'workspace',
+        tabs,
+        active,
+      )
       if (!res || res.cancelled) {
         if (res?.error) {
           useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${res.error}`] }))
@@ -1102,14 +1129,16 @@ export const useMothStore = create<MothState>((set, get) => ({
       set({ recentWorkspaces: recent })
       const saved = get()
       const candidates: string[] = []
-      if (saved.projectPath) candidates.push(saved.projectPath)
+      if (saved.workspaceFile) candidates.push(saved.workspaceFile)
+      if (saved.projectPath && !candidates.includes(saved.projectPath)) candidates.push(saved.projectPath)
       for (const item of recent) {
         if (!candidates.includes(item.path)) candidates.push(item.path)
       }
       for (const path of candidates) {
         const res = await bridgeOpenWorkspace(path)
         if (res && !res.error) {
-          applyWorkspace(res, path === saved.projectPath ? saved : undefined)
+          const isSaved = path === saved.projectPath || path === saved.workspaceFile
+          applyWorkspace(res, isSaved ? saved : undefined)
           return
         }
       }
@@ -1396,6 +1425,7 @@ const REGISTER_KEYS: RegisterName[] = [
 ]
 
 let assembledSource: string | null = null
+let workspaceSynced = false
 let assembledInputsKey: string | null = null
 let waitingResumeRun = false
 
@@ -1630,5 +1660,25 @@ if (typeof window !== 'undefined') {
   useMothStore.subscribe((state) => {
     if (saveTimer) window.clearTimeout(saveTimer)
     saveTimer = window.setTimeout(() => saveWorkspaceState(state), 400)
+  })
+
+  // Keep the saved workspace file's tab list current while the user works, so
+  // the workspace itself carries its tabs on any machine or build.
+  let workspaceTimer: number | null = null
+  let writtenKey = ''
+  useMothStore.subscribe((state) => {
+    if (!workspaceSynced || !state.workspaceFile || !bridgeAvailable()) return
+    const tabs = state.openTabs
+      .map((tab) => state.filePaths[tab])
+      .filter((path): path is string => !!path)
+    const active = state.fileName ? state.filePaths[state.fileName] ?? null : null
+    const key = JSON.stringify([state.workspaceFile, tabs, active])
+    if (key === writtenKey) return
+    writtenKey = key
+    const workspaceFile = state.workspaceFile
+    if (workspaceTimer) window.clearTimeout(workspaceTimer)
+    workspaceTimer = window.setTimeout(() => {
+      void bridgeUpdateWorkspace(workspaceFile, tabs, active)
+    }, 600)
   })
 }

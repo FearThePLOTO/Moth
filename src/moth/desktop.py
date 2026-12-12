@@ -32,7 +32,7 @@ from moth.language import lint_source
 from moth.model import Error
 from moth.registers import REGISTER_NAME_TO_NUMBER
 from moth.state import DATA_START, STACK_START, TEXT_START, State
-from moth.workspace import RecentWorkspaces
+from moth.workspace import WORKSPACE_EXTENSION, RecentWorkspaces
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if getattr(sys, "frozen", False):
@@ -58,7 +58,6 @@ MAX_PROJECT_FILES = 200
 MAX_PROJECT_FOLDERS = 200
 MAX_PROJECT_FILE_BYTES = 512 * 1024
 MAX_PROJECT_DEPTH = 6
-WORKSPACE_EXTENSION = ".moth-workspace"
 
 
 def _data_dir() -> Path:
@@ -213,6 +212,31 @@ def _resolve_workspace(path: str | Path) -> tuple[Path, Path | None, str]:
     raise ValueError(f"Not a folder or workspace file: {path}")
 
 
+def _workspace_tabs(workspace_file: Path) -> tuple[list[str], str | None]:
+    """Open tabs and active file recorded in a saved workspace, if any."""
+    try:
+        data = json.loads(workspace_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return [], None
+    if not isinstance(data, dict):
+        return [], None
+    tabs = data.get("tabs")
+    active = data.get("active")
+    clean_tabs = [tab for tab in tabs if isinstance(tab, str)] if isinstance(tabs, list) else []
+    return clean_tabs, active if isinstance(active, str) else None
+
+
+def _write_workspace_file(
+    path: Path, folder: Path, tabs: list[str] | None, active: str | None
+) -> None:
+    payload = {"version": 1, "folder": str(folder.resolve())}
+    if tabs:
+        payload["tabs"] = [str(Path(tab)) for tab in tabs if isinstance(tab, str)]
+    if active:
+        payload["active"] = str(Path(active))
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
 def _workspace_result(path: str | Path) -> str:
     target, workspace_file, name = _resolve_workspace(path)
     tree = _scan_project_tree(target)
@@ -223,7 +247,11 @@ def _workspace_result(path: str | Path) -> str:
         "folders": tree["folders"],
     }
     if workspace_file is not None:
+        tabs, active = _workspace_tabs(workspace_file)
         result["workspacePath"] = str(workspace_file)
+        result["tabs"] = tabs
+        if active:
+            result["active"] = active
     return json.dumps(result)
 
 
@@ -1086,7 +1114,8 @@ class MothApi:
             target, workspace_file, name = _resolve_workspace(path)
         except ValueError as exc:
             return _json_error(exc)
-        self._recent.remember(workspace_file or target, name)
+        if workspace_file is not None:
+            self._recent.remember(workspace_file, name)
         return _workspace_result(workspace_file or target)
 
     def scanWorkspace(self, path: str) -> str:
@@ -1095,7 +1124,13 @@ class MothApi:
         except ValueError as exc:
             return _json_error(exc)
 
-    def saveWorkspaceAs(self, folder: str, name: str) -> str:
+    def saveWorkspaceAs(
+        self,
+        folder: str,
+        name: str,
+        tabs: list[str] | None = None,
+        active: str | None = None,
+    ) -> str:
         target = Path(folder).expanduser()
         if not target.is_dir():
             return _json_error(f"Not a folder: {folder}")
@@ -1121,13 +1156,28 @@ class MothApi:
         if path.suffix.lower() != WORKSPACE_EXTENSION:
             path = path.with_name(path.name + WORKSPACE_EXTENSION)
         try:
-            path.write_text(
-                json.dumps({"version": 1, "folder": str(target.resolve())}, indent=2),
-                encoding="utf-8",
-            )
+            _write_workspace_file(path, target, tabs or [], active)
         except OSError as exc:
             return _json_error(exc)
         return self.openWorkspace(str(path))
+
+    def updateWorkspace(self, path: str, tabs: list[str], active: str | None = None) -> str:
+        """Refresh the open tabs kept inside a saved workspace file."""
+        target = Path(path).expanduser()
+        if not target.is_file() or target.suffix.lower() != WORKSPACE_EXTENSION:
+            return _json_error("Not a workspace file")
+        try:
+            data = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            return _json_error(exc)
+        folder = data.get("folder") if isinstance(data, dict) else None
+        if not isinstance(folder, str) or not folder:
+            return _json_error("Workspace file has no folder")
+        try:
+            _write_workspace_file(target, Path(folder), tabs or [], active)
+        except OSError as exc:
+            return _json_error(exc)
+        return json.dumps({"path": str(target), "updated": True})
 
     def renameWorkspace(self, path: str, name: str) -> str:
         target = Path(path).expanduser()

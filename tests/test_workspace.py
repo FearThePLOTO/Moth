@@ -11,10 +11,10 @@ def _api(tmp_path) -> MothApi:
 
 def test_remember_puts_newest_first_and_dedupes(tmp_path):
     store = RecentWorkspaces(tmp_path / "recent.json")
-    first = tmp_path / "first"
-    second = tmp_path / "second"
-    first.mkdir()
-    second.mkdir()
+    first = tmp_path / "first.moth-workspace"
+    second = tmp_path / "second.moth-workspace"
+    first.write_text("{}", encoding="utf-8")
+    second.write_text("{}", encoding="utf-8")
 
     entries = store.remember(first)
     assert [entry["name"] for entry in entries] == ["first"]
@@ -30,9 +30,9 @@ def test_remember_puts_newest_first_and_dedupes(tmp_path):
 def test_registry_caps_entries(tmp_path):
     store = RecentWorkspaces(tmp_path / "recent.json")
     for index in range(MAX_RECENT + 2):
-        folder = tmp_path / f"ws{index}"
-        folder.mkdir()
-        store.remember(folder)
+        workspace = tmp_path / f"ws{index}.moth-workspace"
+        workspace.write_text("{}", encoding="utf-8")
+        store.remember(workspace)
 
     entries = store.load()
 
@@ -53,9 +53,10 @@ def test_registry_survives_corrupt_and_malformed_files(tmp_path):
                 "recent": [
                     None,
                     {"path": ""},
-                    {"path": "/one", "lastOpened": "soon"},
-                    {"path": "/one", "again": True},
-                    {"path": "/two", "name": "custom", "lastOpened": 7},
+                    {"path": "/one.moth-workspace", "lastOpened": "soon"},
+                    {"path": "/one.moth-workspace", "again": True},
+                    {"path": "/plain-folder"},
+                    {"path": "/two.moth-workspace", "name": "custom", "lastOpened": 7},
                 ]
             }
         ),
@@ -63,24 +64,35 @@ def test_registry_survives_corrupt_and_malformed_files(tmp_path):
     )
 
     assert store.load() == [
-        {"path": "/two", "name": "custom", "lastOpened": 7},
-        {"path": "/one", "name": "one", "lastOpened": 0},
+        {"path": "/two.moth-workspace", "name": "custom", "lastOpened": 7},
+        {"path": "/one.moth-workspace", "name": "one", "lastOpened": 0},
     ]
+
+
+def test_registry_ignores_plain_folders(tmp_path):
+    path = tmp_path / "recent.json"
+    path.write_text(
+        json.dumps({"recent": [{"path": str(tmp_path / "folder"), "name": "folder"}]}),
+        encoding="utf-8",
+    )
+
+    assert RecentWorkspaces(path).load() == []
 
 
 def test_forget_removes_one_entry(tmp_path):
     store = RecentWorkspaces(tmp_path / "recent.json")
     for name in ("a", "b"):
-        (tmp_path / name).mkdir()
-        store.remember(tmp_path / name)
+        workspace = tmp_path / f"{name}.moth-workspace"
+        workspace.write_text("{}", encoding="utf-8")
+        store.remember(workspace)
 
-    entries = store.forget(tmp_path / "a")
+    entries = store.forget(tmp_path / "a.moth-workspace")
 
     assert [entry["name"] for entry in entries] == ["b"]
     assert [entry["name"] for entry in store.load()] == ["b"]
 
 
-def test_open_workspace_scans_and_records(tmp_path):
+def test_open_folder_scans_without_recording(tmp_path):
     root = tmp_path / "proj"
     root.mkdir()
     (root / "src").mkdir()
@@ -93,9 +105,7 @@ def test_open_workspace_scans_and_records(tmp_path):
     assert result["name"] == "proj"
     assert [entry["relative"] for entry in result["files"]] == ["main.asm"]
     assert result["folders"] == ["src"]
-    recent = json.loads(api.recentWorkspaces())["recent"]
-    assert [entry["path"] for entry in recent] == [str(root.resolve())]
-    assert json.loads(api.forgetWorkspace(str(root)))["recent"] == []
+    assert json.loads(api.recentWorkspaces())["recent"] == []
 
 
 def test_scan_workspace_lists_empty_folders_without_touching_recents(tmp_path):
@@ -125,7 +135,7 @@ def test_open_workspace_rejects_files_and_missing_folders(tmp_path):
     assert json.loads(api.recentWorkspaces())["recent"] == []
 
 
-def test_open_folder_dialog_remembers_workspace(tmp_path, monkeypatch):
+def test_open_folder_dialog_does_not_record_plain_folders(tmp_path, monkeypatch):
     root = tmp_path / "proj"
     root.mkdir()
     (root / "main.asm").write_text("", encoding="utf-8")
@@ -136,8 +146,7 @@ def test_open_folder_dialog_remembers_workspace(tmp_path, monkeypatch):
     result = json.loads(api.openFolder())
 
     assert result["path"] == str(root)
-    recent = json.loads(api.recentWorkspaces())["recent"]
-    assert [entry["name"] for entry in recent] == ["proj"]
+    assert json.loads(api.recentWorkspaces())["recent"] == []
 
 
 def test_file_operations_round_trip(tmp_path):
@@ -273,3 +282,68 @@ def test_workspace_file_with_a_missing_folder_is_rejected(tmp_path):
     assert result["cancelled"] is True
     assert "missing" in result["error"]
     assert json.loads(api.recentWorkspaces())["recent"] == []
+
+
+def test_workspace_file_remembers_open_tabs_and_active_file(tmp_path):
+    root = tmp_path / "proj"
+    (root / "src").mkdir(parents=True)
+    main = root / "main.asm"
+    util = root / "src" / "util.asm"
+    main.write_text("", encoding="utf-8")
+    util.write_text("", encoding="utf-8")
+    workspace_file = tmp_path / "Course.moth-workspace"
+    workspace_file.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "folder": str(root),
+                "tabs": [str(main), str(util)],
+                "active": str(util),
+            }
+        ),
+        encoding="utf-8",
+    )
+    api = _api(tmp_path)
+
+    result = json.loads(api.openWorkspace(str(workspace_file)))
+
+    assert result["tabs"] == [str(main), str(util)]
+    assert result["active"] == str(util)
+
+
+def test_update_workspace_rewrites_tabs_and_keeps_folder(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    main = root / "main.asm"
+    main.write_text("", encoding="utf-8")
+    workspace_file = tmp_path / "saved.moth-workspace"
+    workspace_file.write_text(json.dumps({"version": 1, "folder": str(root)}), encoding="utf-8")
+    api = _api(tmp_path)
+
+    result = json.loads(api.updateWorkspace(str(workspace_file), [str(main)], str(main)))
+
+    assert result["updated"] is True
+    data = json.loads(workspace_file.read_text(encoding="utf-8"))
+    assert data["folder"] == str(root.resolve())
+    assert data["tabs"] == [str(main)]
+    assert data["active"] == str(main)
+
+
+def test_save_workspace_as_writes_tabs_and_records_it(tmp_path, monkeypatch):
+    root = tmp_path / "proj"
+    root.mkdir()
+    main = root / "main.asm"
+    main.write_text("", encoding="utf-8")
+    target = tmp_path / "Course.moth-workspace"
+    api = _api(tmp_path)
+    api._window = object()
+    monkeypatch.setattr(api, "_show_dialog", lambda *args, **kwargs: (str(target),))
+
+    result = json.loads(api.saveWorkspaceAs(str(root), "Course", [str(main)], str(main)))
+
+    assert result["name"] == "Course"
+    data = json.loads(target.read_text(encoding="utf-8"))
+    assert data["tabs"] == [str(main)]
+    assert data["active"] == str(main)
+    recent = json.loads(api.recentWorkspaces())["recent"]
+    assert [entry["path"] for entry in recent] == [str(target.resolve())]

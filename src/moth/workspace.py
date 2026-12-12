@@ -15,6 +15,7 @@ from pathlib import Path
 
 MAX_RECENT = 10
 REGISTRY_NAME = "workspaces.json"
+WORKSPACE_EXTENSION = ".moth-workspace"
 
 
 def config_dir() -> Path:
@@ -46,6 +47,10 @@ def _clean(entries: object) -> list[dict]:
         path = entry.get("path")
         if not isinstance(path, str) or not path:
             continue
+        # Only saved workspace files belong in the list; plain folders are
+        # opened directly and are not saved workspaces.
+        if Path(path).suffix.lower() != WORKSPACE_EXTENSION:
+            continue
         key = _key(path)
         if key in seen:
             continue
@@ -54,7 +59,7 @@ def _clean(entries: object) -> list[dict]:
         out.append(
             {
                 "path": path,
-                "name": str(entry.get("name") or Path(path).name or path),
+                "name": str(entry.get("name") or Path(path).stem or path),
                 "lastOpened": stamp if isinstance(stamp, int) else 0,
             }
         )
@@ -78,11 +83,14 @@ class RecentWorkspaces:
     def remember(self, root: Path, name: str | None = None) -> list[dict]:
         resolved = root.expanduser().resolve()
         entries = [entry for entry in self.load() if _key(entry["path"]) != _key(resolved)]
+        default_name = (
+            resolved.stem if resolved.suffix.lower() == WORKSPACE_EXTENSION else resolved.name
+        )
         entries.insert(
             0,
             {
                 "path": str(resolved),
-                "name": name or resolved.name or str(resolved),
+                "name": name or default_name or str(resolved),
                 "lastOpened": int(time.time()),
             },
         )

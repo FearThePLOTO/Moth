@@ -46,11 +46,11 @@ export function WorkspaceChooser() {
         </div>
 
         <div className="px-4 pt-3 pb-1 shrink-0">
-          <div className="text-[12px] text-[var(--text-2)]">Open a folder as your workspace.</div>
+          <div className="text-[12px] text-[var(--text-2)]">Saved workspaces.</div>
           <div className="text-[11px] text-[var(--muted)] mt-0.5">
             {projectPath
-              ? 'Choosing another folder closes the current workspace.'
-              : 'Pick up where you left off or start from a folder.'}
+              ? 'Choosing another workspace closes the current one.'
+              : 'Open a recent workspace, or open a folder and save it as one.'}
           </div>
         </div>
 
@@ -62,7 +62,7 @@ export function WorkspaceChooser() {
           )}
           {bridgeReady && recentWorkspaces.length === 0 && (
             <div className="rounded-lg border border-dashed border-[var(--line-strong)] px-3 py-6 text-center text-[12px] text-[var(--muted)]">
-              No recent workspaces yet.
+              No saved workspaces yet. Open a folder, then File &gt; Save Workspace As.
             </div>
           )}
           {bridgeReady && recentWorkspaces.length > 0 && (
