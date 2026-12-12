@@ -62,8 +62,8 @@ def test_registry_survives_corrupt_and_malformed_files(tmp_path):
     )
 
     assert store.load() == [
-        {"path": "/one", "name": "one", "lastOpened": 0},
         {"path": "/two", "name": "custom", "lastOpened": 7},
+        {"path": "/one", "name": "one", "lastOpened": 0},
     ]
 
 
@@ -82,6 +82,7 @@ def test_forget_removes_one_entry(tmp_path):
 def test_open_workspace_scans_and_records(tmp_path):
     root = tmp_path / "proj"
     root.mkdir()
+    (root / "src").mkdir()
     (root / "main.asm").write_text("        li $v0, 1\n", encoding="utf-8")
     api = _api(tmp_path)
 
@@ -90,9 +91,24 @@ def test_open_workspace_scans_and_records(tmp_path):
     assert result["path"] == str(root)
     assert result["name"] == "proj"
     assert [entry["relative"] for entry in result["files"]] == ["main.asm"]
+    assert result["folders"] == ["src"]
     recent = json.loads(api.recentWorkspaces())["recent"]
     assert [entry["path"] for entry in recent] == [str(root.resolve())]
     assert json.loads(api.forgetWorkspace(str(root)))["recent"] == []
+
+
+def test_scan_workspace_lists_empty_folders_without_touching_recents(tmp_path):
+    root = tmp_path / "proj"
+    (root / "src" / "empty").mkdir(parents=True)
+    (root / "src" / "util.asm").write_text("", encoding="utf-8")
+    (root / "node_modules").mkdir()
+    api = _api(tmp_path)
+
+    result = json.loads(api.scanWorkspace(str(root)))
+
+    assert result["folders"] == ["src", "src/empty"]
+    assert [entry["relative"] for entry in result["files"]] == ["src/util.asm"]
+    assert json.loads(api.recentWorkspaces())["recent"] == []
 
 
 def test_open_workspace_rejects_files_and_missing_folders(tmp_path):

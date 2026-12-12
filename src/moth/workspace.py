@@ -72,7 +72,8 @@ class RecentWorkspaces:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return []
-        return _clean(raw.get("recent") if isinstance(raw, dict) else raw)
+        entries = _clean(raw.get("recent") if isinstance(raw, dict) else raw)
+        return sorted(entries, key=lambda entry: entry["lastOpened"], reverse=True)
 
     def remember(self, root: Path) -> list[dict]:
         resolved = root.expanduser().resolve()

@@ -55,8 +55,20 @@ PROJECT_SKIP_DIRS = {
     "build",
 }
 MAX_PROJECT_FILES = 200
+MAX_PROJECT_FOLDERS = 200
 MAX_PROJECT_FILE_BYTES = 512 * 1024
 MAX_PROJECT_DEPTH = 6
+
+
+def _data_dir() -> Path:
+    """Per-user directory for the webview profile (localStorage, cookies)."""
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
+    return Path(base) / "Moth"
 
 
 def _system_theme() -> str:
@@ -130,9 +142,10 @@ def _system_theme() -> str:
     return "dark"
 
 
-def _scan_project_files(root: Path) -> list[dict]:
-    """List supported project files under root with their text content."""
+def _scan_project_tree(root: Path) -> dict:
+    """List supported project files with their text and every folder under root."""
     files: list[dict] = []
+    folders: list[str] = []
     for dirpath, dirnames, filenames in os.walk(root):
         current = Path(dirpath)
         try:
@@ -143,11 +156,13 @@ def _scan_project_files(root: Path) -> list[dict]:
         dirnames[:] = sorted(
             name for name in dirnames if name not in PROJECT_SKIP_DIRS and not name.startswith(".")
         )
+        if depth and len(folders) < MAX_PROJECT_FOLDERS:
+            folders.append(relative_dir.as_posix())
         if depth >= MAX_PROJECT_DEPTH:
             dirnames[:] = []
         for filename in sorted(filenames):
             if len(files) >= MAX_PROJECT_FILES:
-                return files
+                return {"files": files, "folders": folders}
             if Path(filename).suffix.lower() not in PROJECT_EXTENSIONS:
                 continue
             path = current / filename
@@ -165,7 +180,24 @@ def _scan_project_files(root: Path) -> list[dict]:
                     "content": content,
                 }
             )
-    return files
+    return {"files": files, "folders": folders}
+
+
+def _scan_project_files(root: Path) -> list[dict]:
+    """List supported project files under root with their text content."""
+    return _scan_project_tree(root)["files"]
+
+
+def _workspace_result(target: Path) -> str:
+    tree = _scan_project_tree(target)
+    return json.dumps(
+        {
+            "path": str(target),
+            "name": target.name or str(target),
+            "files": tree["files"],
+            "folders": tree["folders"],
+        }
+    )
 
 
 class _RunStopped(Exception):
@@ -1026,13 +1058,13 @@ class MothApi:
         if not target.is_dir():
             return _json_error(f"Not a folder: {path}")
         self._recent.remember(target)
-        return json.dumps(
-            {
-                "path": str(target),
-                "name": target.name or str(target),
-                "files": _scan_project_files(target),
-            }
-        )
+        return _workspace_result(target)
+
+    def scanWorkspace(self, path: str) -> str:
+        target = Path(path).expanduser()
+        if not target.is_dir():
+            return _json_error(f"Not a folder: {path}")
+        return _workspace_result(target)
 
     def recentWorkspaces(self) -> str:
         return json.dumps({"recent": self._recent.load()})
@@ -1246,7 +1278,14 @@ def main() -> int:
             text_select=True,
         )
         api._window = window
-    webview.start(debug=False, gui=_gui())
+    storage_path = _data_dir() / "webview"
+    storage_path.mkdir(parents=True, exist_ok=True)
+    webview.start(
+        debug=False,
+        gui=_gui(),
+        private_mode=False,
+        storage_path=str(storage_path),
+    )
     return 0
 
 

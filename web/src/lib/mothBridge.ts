@@ -96,7 +96,14 @@ export interface BridgeProjectResult {
   path?: string
   name?: string
   files?: BridgeProjectFile[]
+  folders?: string[]
   error?: string
+}
+
+export interface BridgeRecentWorkspace {
+  path: string
+  name: string
+  lastOpened: number
 }
 
 interface BridgeObject {
@@ -119,6 +126,15 @@ interface BridgeObject {
   openFile: () => Promise<BridgeFileResult | string>
   saveFile: (path: string | null, content: string, suggestedName: string) => Promise<BridgeFileResult | string>
   openFolder: () => Promise<BridgeProjectResult | string>
+  openWorkspace: (path: string) => Promise<BridgeProjectResult | string>
+  scanWorkspace: (path: string) => Promise<BridgeProjectResult | string>
+  recentWorkspaces: () => Promise<{ recent: BridgeRecentWorkspace[] } | string>
+  forgetWorkspace: (path: string) => Promise<{ recent: BridgeRecentWorkspace[] } | string>
+  writeFile: (path: string, content: string) => Promise<BridgeFileResult | string>
+  createFile: (path: string) => Promise<BridgeFileResult | string>
+  createFolder: (path: string) => Promise<BridgeFileResult | string>
+  renamePath: (path: string, name: string) => Promise<BridgeFileResult | string>
+  deletePath: (path: string) => Promise<BridgeFileResult | string>
 }
 
 interface PywebviewApi {
@@ -141,6 +157,15 @@ interface PywebviewApi {
   openFile: () => Promise<string>
   saveFile: (path: string | null, content: string, suggestedName: string) => Promise<string>
   openFolder: () => Promise<string>
+  openWorkspace: (path: string) => Promise<string>
+  scanWorkspace: (path: string) => Promise<string>
+  recentWorkspaces: () => Promise<string>
+  forgetWorkspace: (path: string) => Promise<string>
+  writeFile: (path: string, content: string) => Promise<string>
+  createFile: (path: string) => Promise<string>
+  createFolder: (path: string) => Promise<string>
+  renamePath: (path: string, name: string) => Promise<string>
+  deletePath: (path: string) => Promise<string>
 }
 
 declare global {
@@ -166,7 +191,10 @@ export function bridgeAvailable(): boolean {
 function attachPywebviewBridge(): boolean {
   if (bridgeObject) return true
   const pyApi = window.pywebview?.api
-  if (!pyApi) return false
+  // pywebview injects an empty api object first and fills it in on
+  // pywebviewready; attaching before that caches a bridge whose methods
+  // are still undefined.
+  if (!pyApi || typeof pyApi.assemble !== 'function') return false
   bridgeObject = {
     assemble: (source, inputs) => pyApi.assemble(source, inputs),
     lint: (source) => pyApi.lint(source),
@@ -187,6 +215,15 @@ function attachPywebviewBridge(): boolean {
     openFile: () => pyApi.openFile(),
     saveFile: (path, content, suggestedName) => pyApi.saveFile(path, content, suggestedName),
     openFolder: () => pyApi.openFolder(),
+    openWorkspace: (path) => pyApi.openWorkspace(path),
+    scanWorkspace: (path) => pyApi.scanWorkspace(path),
+    recentWorkspaces: () => pyApi.recentWorkspaces(),
+    forgetWorkspace: (path) => pyApi.forgetWorkspace(path),
+    writeFile: (path, content) => pyApi.writeFile(path, content),
+    createFile: (path) => pyApi.createFile(path),
+    createFolder: (path) => pyApi.createFolder(path),
+    renamePath: (path, name) => pyApi.renamePath(path, name),
+    deletePath: (path) => pyApi.deletePath(path),
   }
   window.mothBridge = bridgeObject
   return true
@@ -343,8 +380,60 @@ export async function bridgeSaveFile(
 
 export async function bridgeOpenFolder(): Promise<BridgeProjectResult | null> {
   if (!(await initBridge()) || !bridgeObject) return null
-  const raw = await bridgeObject.openFolder()
-  return (typeof raw === 'string' ? JSON.parse(raw) : raw) as BridgeProjectResult
+  return asProjectResult(await bridgeObject.openFolder())
+}
+
+function asProjectResult(raw: BridgeProjectResult | string): BridgeProjectResult {
+  return typeof raw === 'string' ? (JSON.parse(raw) as BridgeProjectResult) : raw
+}
+
+export async function bridgeOpenWorkspace(path: string): Promise<BridgeProjectResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asProjectResult(await bridgeObject.openWorkspace(path))
+}
+
+export async function bridgeScanWorkspace(path: string): Promise<BridgeProjectResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asProjectResult(await bridgeObject.scanWorkspace(path))
+}
+
+export async function bridgeRecentWorkspaces(): Promise<BridgeRecentWorkspace[] | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  const raw = await bridgeObject.recentWorkspaces()
+  const parsed = typeof raw === 'string' ? (JSON.parse(raw) as { recent?: BridgeRecentWorkspace[] }) : raw
+  return parsed.recent ?? []
+}
+
+export async function bridgeForgetWorkspace(path: string): Promise<BridgeRecentWorkspace[] | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  const raw = await bridgeObject.forgetWorkspace(path)
+  const parsed = typeof raw === 'string' ? (JSON.parse(raw) as { recent?: BridgeRecentWorkspace[] }) : raw
+  return parsed.recent ?? []
+}
+
+export async function bridgeWriteFile(path: string, content: string): Promise<BridgeFileResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asFileResult(await bridgeObject.writeFile(path, content))
+}
+
+export async function bridgeCreateFile(path: string): Promise<BridgeFileResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asFileResult(await bridgeObject.createFile(path))
+}
+
+export async function bridgeCreateFolder(path: string): Promise<BridgeFileResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asFileResult(await bridgeObject.createFolder(path))
+}
+
+export async function bridgeRenamePath(path: string, name: string): Promise<BridgeFileResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asFileResult(await bridgeObject.renamePath(path, name))
+}
+
+export async function bridgeDeletePath(path: string): Promise<BridgeFileResult | null> {
+  if (!(await initBridge()) || !bridgeObject) return null
+  return asFileResult(await bridgeObject.deletePath(path))
 }
 
 export async function bridgeReset(): Promise<BridgeSnapshot | null> {

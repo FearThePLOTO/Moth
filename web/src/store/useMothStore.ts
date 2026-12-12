@@ -4,14 +4,24 @@ import { makeInitialMemory, makeInitialRegisters } from '../lib/machineDefaults'
 import type { MemoryRow, RegisterName, Registers, RunStatus } from '../types/moth'
 import { isMipsFile } from '../lib/fileTypes'
 import {
-  bridgeAssemble, bridgeAvailable, bridgeGetState, bridgeOpenFile, bridgeOpenFolder, bridgeReset, bridgeRun,
-  bridgeRunToLine, bridgeRunWithoutDebugging, bridgeSaveFile, bridgeSetBreakpoints, bridgeStepInto,
-  bridgeStepOut, bridgeStepOver, bridgeStop, bridgeSubmitInput,
+  bridgeAssemble, bridgeAvailable, bridgeCreateFile, bridgeCreateFolder, bridgeDeletePath,
+  bridgeForgetWorkspace, bridgeGetState, bridgeOpenFile, bridgeOpenFolder, bridgeOpenWorkspace,
+  bridgeRecentWorkspaces, bridgeRenamePath, bridgeReset, bridgeRun, bridgeRunToLine,
+  bridgeRunWithoutDebugging, bridgeSaveFile, bridgeScanWorkspace, bridgeSetBreakpoints, bridgeStepInto,
+  bridgeStepOut, bridgeStepOver, bridgeStop, bridgeSubmitInput, bridgeWriteFile,
   getBridgeInstructions, initBridge, takeBridgeOutputDelta,
-  type BridgeCallFrame, type BridgeInstruction, type BridgeRuntimeError, type BridgeSnapshot, type LintError, type ProblemEntry,
+  type BridgeCallFrame, type BridgeInstruction, type BridgeProjectResult, type BridgeRecentWorkspace,
+  type BridgeRuntimeError, type BridgeSnapshot, type LintError, type ProblemEntry,
 } from '../lib/mothBridge'
 
 export type TerminalTab = 'TERMINAL' | 'PROBLEMS' | 'DEBUG CONSOLE'
+
+export interface ConfirmRequest {
+  title: string
+  message: string
+  confirmLabel: string
+  action: () => void
+}
 
 interface MothState {
   code: string
@@ -21,6 +31,11 @@ interface MothState {
   openedFiles: string[]
   projectPath: string | null
   projectName: string | null
+  projectFolders: string[]
+  /** Recent workspace folders, newest first, from the desktop registry. */
+  recentWorkspaces: BridgeRecentWorkspace[]
+  showWorkspaceChooser: boolean
+  confirmRequest: ConfirmRequest | null
   machineCode: BridgeInstruction[]
   /** Diagnostics from the real assembler for the buffer being edited. */
   lintErrors: LintError[]
@@ -85,9 +100,21 @@ interface MothState {
   submitInput: () => void
   openFileDialog: () => void
   openProjectFolder: () => void
+  openWorkspace: (path: string) => void
+  refreshWorkspace: () => void
+  closeWorkspace: () => void
+  restoreLastWorkspace: () => void
+  loadRecentWorkspaces: () => void
+  forgetRecentWorkspace: (path: string) => void
+  setShowWorkspaceChooser: (v: boolean) => void
+  requestConfirm: (request: ConfirmRequest) => void
+  dismissConfirm: () => void
   saveToDisk: (saveAs?: boolean) => void
   saveAllToDisk: () => void
-  createFile: () => void
+  createFile: (folder?: string) => void
+  createFolder: (folder?: string) => void
+  renameEntry: (relative: string, name: string) => void
+  deleteEntry: (relative: string) => void
   closeTab: (name: string) => void
   closeActiveTab: () => void
   setLeftView: (view: 'explorer' | 'search') => void
@@ -237,6 +264,7 @@ interface WorkspaceState {
   openedFiles: string[]
   projectPath: string | null
   projectName: string | null
+  projectFolders: string[]
   files: Record<string, string>
   openTabs: string[]
   showExplorer: boolean
@@ -268,6 +296,7 @@ function loadWorkspaceState(): Partial<WorkspaceState> {
     if (Array.isArray(p.openedFiles)) out.openedFiles = p.openedFiles.filter((x): x is string => typeof x === 'string')
     if (typeof p.projectPath === 'string' || p.projectPath === null) out.projectPath = p.projectPath ?? null
     if (typeof p.projectName === 'string' || p.projectName === null) out.projectName = p.projectName ?? null
+    if (Array.isArray(p.projectFolders)) out.projectFolders = p.projectFolders.filter((x): x is string => typeof x === 'string')
     if (p.layoutVersion === LAYOUT_VERSION) {
       if (typeof p.showExplorer === 'boolean') out.showExplorer = p.showExplorer
       if (typeof p.showRightPanel === 'boolean') out.showRightPanel = p.showRightPanel
@@ -294,6 +323,7 @@ function saveWorkspaceState(s: MothState) {
       openedFiles: s.openedFiles,
       projectPath: s.projectPath,
       projectName: s.projectName,
+      projectFolders: s.projectFolders,
       files: s.files,
       openTabs: s.openTabs,
       showExplorer: s.showExplorer,
@@ -353,6 +383,145 @@ function switchFileState(s: MothState, name: string) {
   }
 }
 
+
+export function workspacePath(root: string, relative: string): string {
+  return `${root.replace(/[\\/]+$/, '')}/${relative}`
+}
+
+function parentPath(relative: string): string {
+  const index = relative.lastIndexOf('/')
+  return index < 0 ? '' : relative.slice(0, index)
+}
+
+function uniqueChildName(
+  s: Pick<MothState, 'files' | 'projectFolders'>,
+  folder: string,
+  base: string,
+  ext: string,
+): string {
+  const prefix = folder ? `${folder}/` : ''
+  const names = new Set<string>()
+  for (const key of Object.keys(s.files)) {
+    if (key.startsWith(prefix) && !key.slice(prefix.length).includes('/')) {
+      names.add(key.slice(prefix.length))
+    }
+  }
+  for (const key of s.projectFolders) {
+    if (key.startsWith(prefix) && !key.slice(prefix.length).includes('/')) {
+      names.add(key.slice(prefix.length))
+    }
+  }
+  let index = 0
+  let name = `${base}${ext}`
+  while (names.has(name)) {
+    index += 1
+    name = `${base}-${index}${ext}`
+  }
+  return name
+}
+
+function workspaceState(
+  res: BridgeProjectResult,
+  preserve?: Pick<MothState, 'files' | 'openTabs' | 'fileName'>,
+): Partial<MothState> {
+  const entries = res.files ?? []
+  const files: Record<string, string> = {}
+  const filePaths: Record<string, string> = {}
+  for (const entry of entries) {
+    const key = entry.relative || entry.name
+    files[key] = entry.content
+    filePaths[key] = entry.path
+  }
+  const active =
+    entries.find((entry) => entry.name === 'main.asm') ??
+    entries.find((entry) => /\.asm$/i.test(entry.name)) ??
+    entries.find((entry) => /\.mips$/i.test(entry.name)) ??
+    entries.find((entry) => /\.s$/i.test(entry.name)) ??
+    entries[0]
+  const activeKey = active ? (active.relative || active.name) : ''
+  let openTabs = activeKey ? [activeKey] : []
+  let fileName = activeKey
+  let code = active?.content ?? ''
+  let currentFilePath = active?.path ?? null
+  if (preserve) {
+    // Reopening the previous workspace: keep its open tabs and any unsaved
+    // buffers, but drop tabs whose files are gone from disk.
+    const keptTabs = preserve.openTabs.filter((tab) => files[tab] !== undefined)
+    for (const tab of keptTabs) files[tab] = preserve.files[tab] ?? files[tab]
+    if (keptTabs.length > 0) {
+      openTabs = keptTabs
+      fileName =
+        preserve.fileName && files[preserve.fileName] !== undefined ? preserve.fileName : keptTabs[0]
+      code = files[fileName] ?? ''
+      currentFilePath = filePaths[fileName] ?? null
+    }
+  }
+  return {
+    files,
+    filePaths,
+    projectFolders: res.folders ?? [],
+    openedFiles: Object.keys(files),
+    projectPath: res.path ?? null,
+    projectName: res.name ?? null,
+    fileName,
+    code,
+    openTabs,
+    currentFilePath,
+    breakpoints: [],
+    breakpointMap: {},
+    machineCode: [],
+    currentLine: null,
+    currentInstruction: '-',
+    currentLabel: null,
+    lintErrors: [],
+    runtimeError: null,
+    status: 'ready',
+    debugSession: false,
+    callStack: [],
+    showWorkspaceChooser: false,
+  }
+}
+
+function blankWorkspaceState(): Partial<MothState> {
+  assembledSource = null
+  assembledInputsKey = null
+  return {
+    projectPath: null,
+    projectName: null,
+    projectFolders: [],
+    filePaths: {},
+    currentFilePath: null,
+    files: { 'main.asm': sampleProgram },
+    openTabs: ['main.asm'],
+    fileName: 'main.asm',
+    code: sampleProgram,
+    openedFiles: [],
+    breakpoints: [],
+    breakpointMap: {},
+    machineCode: [],
+    currentLine: null,
+    currentInstruction: '-',
+    currentLabel: null,
+    callStack: [],
+    debugSession: false,
+    lintErrors: [],
+    runtimeError: null,
+    status: 'ready',
+    showWorkspaceChooser: false,
+  }
+}
+
+function applyWorkspace(
+  res: BridgeProjectResult,
+  preserve?: Pick<MothState, 'files' | 'openTabs' | 'fileName'>,
+) {
+  assembledSource = null
+  assembledInputsKey = null
+  useMothStore.setState(workspaceState(res, preserve))
+  void useMothStore.getState().loadRecentWorkspaces()
+  void ensureBridgeAssembled()
+}
+
 export const useMothStore = create<MothState>((set, get) => ({
   code: initialWorkspace.code ?? initialFiles['main.asm'],
   fileName: initialWorkspace.fileName ?? 'main.asm',
@@ -361,6 +530,10 @@ export const useMothStore = create<MothState>((set, get) => ({
   openedFiles: initialWorkspace.openedFiles ?? [],
   projectPath: initialWorkspace.projectPath ?? null,
   projectName: initialWorkspace.projectName ?? null,
+  projectFolders: initialWorkspace.projectFolders ?? [],
+  recentWorkspaces: [],
+  showWorkspaceChooser: false,
+  confirmRequest: null,
   machineCode: [],
   lintErrors: [],
   runtimeError: null,
@@ -429,15 +602,168 @@ export const useMothStore = create<MothState>((set, get) => ({
   }),
   setProgramInput: (value) => set({ programInput: value }),
   setPendingInput: (value) => set({ pendingInput: value }),
-  createFile: () => set((s) => {
-    const base = 'untitled'
-    let i = 1
-    let name = `${base}-${i}.asm`
-    const existing = new Set([...Object.keys(s.files), ...s.openTabs])
-    while (existing.has(name)) { i += 1; name = `${base}-${i}.asm` }
-    const files = { ...s.files, [s.fileName]: s.code, [name]: '# New MIPS file\n' }
-    return { files, openTabs: [...s.openTabs, name], fileName: name, code: files[name], currentFilePath: null, ...switchFileState(s, name) }
-  }),
+  createFile: (folder = '') => {
+    const state = get()
+    if (state.projectPath && bridgeAvailable()) {
+      void (async () => {
+        const name = uniqueChildName(state, folder, 'untitled', '.asm')
+        const relative = folder ? `${folder}/${name}` : name
+        const path = workspacePath(state.projectPath!, relative)
+        const created = await bridgeCreateFile(path)
+        if (!created || created.cancelled) {
+          useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${created?.error ?? 'Could not create file'}`] }))
+          return
+        }
+        const content = '# New MIPS file\n'
+        await bridgeWriteFile(created.path ?? path, content)
+        const current = get()
+        set({
+          files: { ...current.files, [relative]: content },
+          filePaths: { ...current.filePaths, [relative]: created.path ?? path },
+          openTabs: current.openTabs.includes(relative) ? current.openTabs : [...current.openTabs, relative],
+          fileName: relative,
+          code: content,
+          currentFilePath: created.path ?? path,
+          ...switchFileState(current, relative),
+        })
+      })()
+      return
+    }
+    set((s) => {
+      const base = 'untitled'
+      let i = 1
+      let name = `${base}-${i}.asm`
+      const existing = new Set([...Object.keys(s.files), ...s.openTabs])
+      while (existing.has(name)) { i += 1; name = `${base}-${i}.asm` }
+      const files = { ...s.files, [s.fileName]: s.code, [name]: '# New MIPS file\n' }
+      return { files, openTabs: [...s.openTabs, name], fileName: name, code: files[name], currentFilePath: null, ...switchFileState(s, name) }
+    })
+  },
+  createFolder: (folder = '') => {
+    const state = get()
+    if (!state.projectPath || !bridgeAvailable()) return
+    void (async () => {
+      const name = uniqueChildName(state, folder, 'new-folder', '')
+      const relative = folder ? `${folder}/${name}` : name
+      const result = await bridgeCreateFolder(workspacePath(state.projectPath!, relative))
+      if (!result || result.cancelled) {
+        useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${result?.error ?? 'Could not create folder'}`] }))
+        return
+      }
+      set((s) => ({ projectFolders: [...s.projectFolders, relative] }))
+    })()
+  },
+  renameEntry: (relative, name) => {
+    const state = get()
+    const nextName = name.trim()
+    if (!nextName || /[/\\]/.test(nextName) || nextName === relative.split('/').pop()) return
+    const parent = parentPath(relative)
+    const next = parent ? `${parent}/${nextName}` : nextName
+    const remap = (key: string) =>
+      key === relative || key.startsWith(`${relative}/`) ? next + key.slice(relative.length) : key
+    const applyLocal = () => set((s) => {
+      const files: Record<string, string> = {}
+      const filePaths: Record<string, string> = {}
+      for (const [key, content] of Object.entries(s.files)) {
+        files[remap(key)] = content
+        const path = s.filePaths[key]
+        if (path) filePaths[remap(key)] = path
+      }
+      const breakpointMap: Record<string, number[]> = {}
+      for (const [key, lines] of Object.entries(s.breakpointMap)) breakpointMap[remap(key)] = lines
+      const fileName = s.fileName ? remap(s.fileName) : s.fileName
+      return {
+        files,
+        filePaths,
+        projectFolders: s.projectFolders.map(remap),
+        openedFiles: s.openedFiles.map(remap),
+        openTabs: s.openTabs.map(remap),
+        breakpointMap,
+        fileName,
+        currentFilePath: fileName ? filePaths[fileName] ?? s.currentFilePath : s.currentFilePath,
+      }
+    })
+    if (!state.projectPath || !bridgeAvailable()) {
+      applyLocal()
+      return
+    }
+    void (async () => {
+      const result = await bridgeRenamePath(workspacePath(state.projectPath!, relative), nextName)
+      if (!result || result.cancelled) {
+        useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${result?.error ?? 'Could not rename'}`] }))
+        return
+      }
+      set((s) => {
+        const files: Record<string, string> = {}
+        const filePaths: Record<string, string> = {}
+        for (const [key, content] of Object.entries(s.files)) {
+          const mapped = remap(key)
+          files[mapped] = content
+          const renamed = key === relative || key.startsWith(`${relative}/`)
+          filePaths[mapped] = renamed
+            ? workspacePath(state.projectPath!, mapped)
+            : s.filePaths[key] ?? workspacePath(state.projectPath!, mapped)
+        }
+        const breakpointMap: Record<string, number[]> = {}
+        for (const [key, lines] of Object.entries(s.breakpointMap)) breakpointMap[remap(key)] = lines
+        const fileName = s.fileName ? remap(s.fileName) : s.fileName
+        return {
+          files,
+          filePaths,
+          projectFolders: s.projectFolders.map(remap),
+          openedFiles: s.openedFiles.map(remap),
+          openTabs: s.openTabs.map(remap),
+          breakpointMap,
+          fileName,
+          currentFilePath: files[fileName] !== undefined ? filePaths[fileName] ?? null : s.currentFilePath,
+        }
+      })
+    })()
+  },
+  deleteEntry: (relative) => {
+    const state = get()
+    const removed = (key: string) => key === relative || key.startsWith(`${relative}/`)
+    const applyRemoval = () => set((s) => {
+      const files = Object.fromEntries(Object.entries(s.files).filter(([key]) => !removed(key)))
+      const filePaths = Object.fromEntries(Object.entries(s.filePaths).filter(([key]) => !removed(key)))
+      const openTabs = s.openTabs.filter((tab) => !removed(tab))
+      const activeRemoved = removed(s.fileName)
+      const fileName = activeRemoved ? (openTabs[0] ?? '') : s.fileName
+      return {
+        files,
+        filePaths,
+        projectFolders: s.projectFolders.filter((folder) => !removed(folder)),
+        openTabs,
+        fileName,
+        code: fileName ? files[fileName] ?? '' : '',
+        currentFilePath: fileName ? filePaths[fileName] ?? null : null,
+        breakpointMap: Object.fromEntries(Object.entries(s.breakpointMap).filter(([key]) => !removed(key))),
+        breakpoints: activeRemoved ? [] : s.breakpoints,
+        ...(activeRemoved ? {
+          machineCode: [],
+          currentLine: null,
+          currentInstruction: '-',
+          currentLabel: null,
+          lintErrors: [],
+          runtimeError: null,
+          debugSession: false,
+          callStack: [],
+        } : {}),
+      }
+    })
+    if (!state.projectPath || !bridgeAvailable()) {
+      applyRemoval()
+      return
+    }
+    void (async () => {
+      const result = await bridgeDeletePath(workspacePath(state.projectPath!, relative))
+      if (!result || result.cancelled) {
+        useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${result?.error ?? 'Could not delete'}`] }))
+        return
+      }
+      applyRemoval()
+    })()
+  },
   closeTab: (name) => set((s) => {
     const idx = s.openTabs.indexOf(name)
     const openTabs = s.openTabs.filter((t) => t !== name)
@@ -592,51 +918,162 @@ export const useMothStore = create<MothState>((set, get) => ({
     if (!bridgeAvailable()) return
     void (async () => {
       const res = await bridgeOpenFolder()
-      const entries = res?.files ?? []
-      if (!res || res.cancelled || entries.length === 0) {
-        const msg = res?.error ?? (!res?.cancelled ? 'No supported project files (.asm, .s, .mips, .txt, .json, .md) found in that folder.' : null)
-        if (msg) {
-          useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, msg] }))
+      if (!res || res.cancelled) {
+        if (res?.error) {
+          useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${res.error}`] }))
         }
         return
       }
-      const files: Record<string, string> = {}
-      const filePaths: Record<string, string> = {}
-      for (const entry of entries) {
-        const key = entry.relative || entry.name
-        files[key] = entry.content
-        filePaths[key] = entry.path
+      const s = get()
+      if (s.projectPath && res.path === s.projectPath) {
+        applyWorkspace(res, s)
+        return
       }
-      const active =
-        entries.find((e) => e.name === 'main.asm') ??
-        entries.find((e) => /\.asm$/i.test(e.name)) ??
-        entries.find((e) => /\.mips$/i.test(e.name)) ??
-        entries.find((e) => /\.s$/i.test(e.name)) ??
-        entries[0]
-      const activeKey = active.relative || active.name
-      assembledSource = null
-      assembledInputsKey = null
-      set({
-        files,
-        filePaths,
-        openedFiles: Object.keys(files),
-        projectPath: res.path ?? null,
-        projectName: res.name ?? null,
-        fileName: activeKey,
-        code: active.content,
-        openTabs: [activeKey],
-        currentFilePath: active.path,
-        breakpoints: [],
-        breakpointMap: {},
-        machineCode: [],
-        currentLine: null,
-        currentInstruction: '-',
-        lintErrors: [],
-        runtimeError: null,
-      })
-      await ensureBridgeAssembled()
+      if (s.projectPath && s.openTabs.length > 0) {
+        s.requestConfirm({
+          title: 'Switch workspace',
+          message: `Open "${res.name ?? res.path}" and close the current workspace? Open files and unsaved changes will be lost.`,
+          confirmLabel: 'Switch Workspace',
+          action: () => applyWorkspace(res),
+        })
+        return
+      }
+      applyWorkspace(res)
     })()
   },
+
+  openWorkspace: (path) => {
+    if (!bridgeAvailable()) return
+    void (async () => {
+      const res = await bridgeOpenWorkspace(path)
+      if (!res || res.cancelled) {
+        useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${res?.error ?? 'Could not open workspace'}`] }))
+        return
+      }
+      const s = get()
+      if (s.projectPath && res.path === s.projectPath) {
+        applyWorkspace(res, s)
+        return
+      }
+      if (s.projectPath && s.openTabs.length > 0) {
+        s.requestConfirm({
+          title: 'Switch workspace',
+          message: `Open "${res.name ?? res.path}" and close the current workspace? Open files and unsaved changes will be lost.`,
+          confirmLabel: 'Switch Workspace',
+          action: () => applyWorkspace(res),
+        })
+        return
+      }
+      applyWorkspace(res)
+    })()
+  },
+
+  refreshWorkspace: () => {
+    const { projectPath, openTabs, files, fileName } = get()
+    if (!projectPath || !bridgeAvailable()) return
+    void (async () => {
+      const res = await bridgeScanWorkspace(projectPath)
+      if (!res || res.cancelled) {
+        useMothStore.setState((s) => ({ consoleLines: [...s.consoleLines, `Error: ${res?.error ?? 'Could not refresh workspace'}`] }))
+        return
+      }
+      const nextFiles: Record<string, string> = {}
+      const filePaths: Record<string, string> = {}
+      for (const entry of res.files ?? []) {
+        const key = entry.relative || entry.name
+        // Keep the live buffer for tabs that are open; refresh only adds
+        // and removes files, it does not clobber unsaved edits.
+        nextFiles[key] = openTabs.includes(key) ? files[key] ?? entry.content : entry.content
+        filePaths[key] = entry.path
+      }
+      const nextTabs = openTabs.filter((tab) => nextFiles[tab] !== undefined)
+      const activeExists = !!fileName && nextFiles[fileName] !== undefined
+      const nextName = activeExists ? fileName : (nextTabs[0] ?? '')
+      set((s) => ({
+        files: nextFiles,
+        filePaths,
+        projectFolders: res.folders ?? [],
+        openedFiles: Object.keys(nextFiles),
+        openTabs: nextTabs,
+        fileName: nextName,
+        code: nextName ? nextFiles[nextName] ?? '' : '',
+        currentFilePath: nextName ? filePaths[nextName] ?? null : null,
+        ...(activeExists ? {} : {
+          breakpoints: [],
+          machineCode: [],
+          currentLine: null,
+          currentInstruction: '-',
+          currentLabel: null,
+          callStack: [],
+          debugSession: false,
+          lintErrors: [],
+          runtimeError: null,
+          ...switchFileState(s, nextName),
+        }),
+      }))
+    })()
+  },
+
+  closeWorkspace: () => {
+    const { projectPath, projectName, openTabs, requestConfirm } = get()
+    if (!projectPath) return
+    const close = () => set(blankWorkspaceState())
+    if (openTabs.length > 0) {
+      requestConfirm({
+        title: 'Close workspace',
+        message: `Close "${projectName ?? projectPath}"? Open files and unsaved changes will be lost.`,
+        confirmLabel: 'Close Workspace',
+        action: close,
+      })
+    } else close()
+  },
+
+  restoreLastWorkspace: () => {
+    if (!bridgeAvailable()) return
+    void (async () => {
+      const recent = (await bridgeRecentWorkspaces()) ?? []
+      set({ recentWorkspaces: recent })
+      const saved = get()
+      const candidates: string[] = []
+      if (saved.projectPath) candidates.push(saved.projectPath)
+      for (const item of recent) {
+        if (!candidates.includes(item.path)) candidates.push(item.path)
+      }
+      for (const path of candidates) {
+        const res = await bridgeOpenWorkspace(path)
+        if (res && !res.error) {
+          applyWorkspace(res, path === saved.projectPath ? saved : undefined)
+          return
+        }
+      }
+      // The saved folder is gone and no recent folder is usable.
+      if (saved.projectPath) set(blankWorkspaceState())
+    })()
+  },
+
+  loadRecentWorkspaces: () => {
+    if (!bridgeAvailable()) return
+    void (async () => {
+      const recent = await bridgeRecentWorkspaces()
+      if (recent) set({ recentWorkspaces: recent })
+    })()
+  },
+
+  forgetRecentWorkspace: (path) => {
+    if (!bridgeAvailable()) return
+    void (async () => {
+      const recent = await bridgeForgetWorkspace(path)
+      if (recent) set({ recentWorkspaces: recent })
+    })()
+  },
+
+  setShowWorkspaceChooser: (v) => {
+    set({ showWorkspaceChooser: v })
+    if (v) get().loadRecentWorkspaces()
+  },
+
+  requestConfirm: (request) => set({ confirmRequest: request }),
+  dismissConfirm: () => set({ confirmRequest: null }),
 
   saveAllToDisk: () => {
     if (!bridgeAvailable()) return

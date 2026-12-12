@@ -7,6 +7,8 @@ import { SearchPanel } from './components/layout/SearchPanel'
 import { StatusBar } from './components/layout/StatusBar'
 import { ShortcutsHelpModal } from './components/layout/ShortcutsHelpModal'
 import { SettingsModal } from './components/layout/SettingsModal'
+import { WorkspaceChooser } from './components/layout/WorkspaceChooser'
+import { ConfirmModal } from './components/layout/ConfirmModal'
 import { EditorPanel } from './components/editor/EditorPanel'
 import { TerminalPanel } from './components/terminal/TerminalPanel'
 import { ExecutionState } from './components/debug/ExecutionState'
@@ -67,6 +69,7 @@ export default function App() {
   const setEditorFullscreen = useMothStore((s) => s.setEditorFullscreen)
   const showShortcutsHelp = useMothStore((s) => s.showShortcutsHelp)
   const showSettings = useMothStore((s) => s.showSettings)
+  const showWorkspaceChooser = useMothStore((s) => s.showWorkspaceChooser)
   const toggleRightPanel = useMothStore((s) => s.toggleRightPanel)
   const changedCount = useMothStore((s) => s.changedRegs.filter((r) => r !== 'PC').length)
   const runStatus = useMothStore((s) => s.status)
@@ -118,6 +121,25 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = editorTheme
   }, [editorTheme])
+
+  // Reopen the workspace from the last session, or the most recently opened
+  // one when this install has no saved session yet.
+  useEffect(() => {
+    if (!bridgeReady) return
+    useMothStore.getState().restoreLastWorkspace()
+  }, [bridgeReady])
+
+  // Folders can change outside the app; rescan when the window regains focus
+  // so the Explorer reflects added or removed files.
+  useEffect(() => {
+    if (!bridgeReady) return
+    const refresh = () => {
+      const state = useMothStore.getState()
+      if (state.projectPath) state.refreshWorkspace()
+    }
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [bridgeReady])
 
   // Qt WebEngine can report light on a dark desktop, so ask the OS directly
   // once the bridge is up, while the user is on the System theme.
@@ -365,6 +387,8 @@ export default function App() {
         <StatusBar />
         {showShortcutsHelp && <ShortcutsHelpModal />}
         {showSettings && <SettingsModal />}
+        {showWorkspaceChooser && <WorkspaceChooser />}
+        <ConfirmModal />
       </div>
     </div>
   )
