@@ -12,3 +12,5 @@ dist/
 node_modules/
 *.log
 .DS_Store
+# Microsoft's WebView2 bootstrapper is downloaded by packaging/windows/build.ps1.
+packaging/windows/MicrosoftEdgeWebview2Setup.exe

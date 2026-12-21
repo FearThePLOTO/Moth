@@ -75,6 +75,17 @@ description = "Build a standalone app folder for this OS in dist/MothIDE"
 depends = ["build"]
 run = "uv run --all-extras --with pyinstaller python -m PyInstaller moth.spec --noconfirm --clean"
 
+[tasks."package:linux"]
+description = "Build the Linux release tarball and self-extracting .run on an Ubuntu 22.04 baseline (needs podman)"
+depends = ["build"]
+run = "packaging/linux/build-container.sh"
+
+[tasks."package:windows"]
+description = "Build the Windows zip and setup wizard in dist/ (Windows only)"
+depends = ["package"]
+run = "pwsh -NoProfile -File packaging/windows/build.ps1"
+run_windows = "pwsh -NoProfile -File packaging/windows/build.ps1"
+
 [tasks.install-desktop]
 description = "Install the Linux desktop entry and icon so launchers and the bar show the Moth icon (run after packaging)"
 run = """

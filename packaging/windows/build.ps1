@@ -1,0 +1,51 @@
+# Build the versioned Windows zip and branded Inno Setup wizard.
+#
+# Usage: pwsh -NoProfile -File packaging/windows/build.ps1
+# Requires: dist\MothIDE from `mise run package`, Inno Setup 6 (ISCC.exe).
+
+$ErrorActionPreference = "Stop"
+$repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+Set-Location $repo
+
+$version = (Select-String -Path "pyproject.toml" -Pattern '^version = "([^"]+)"' |
+    Select-Object -First 1).Matches[0].Groups[1].Value
+if (-not $version) { throw "Could not read version from pyproject.toml" }
+
+$app = Join-Path $repo "dist\MothIDE"
+if (-not (Test-Path (Join-Path $app "MothIDE.exe"))) {
+    throw "Missing dist\MothIDE\MothIDE.exe. Run 'mise run package' first."
+}
+
+$webviewSetup = Join-Path $PSScriptRoot "MicrosoftEdgeWebview2Setup.exe"
+if (-not (Test-Path $webviewSetup)) {
+    Write-Host "Downloading Microsoft Edge WebView2 Evergreen Bootstrapper..."
+    Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $webviewSetup -UseBasicParsing
+}
+$signature = Get-AuthenticodeSignature $webviewSetup
+if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch "Microsoft Corporation") {
+    Remove-Item $webviewSetup -Force -ErrorAction SilentlyContinue
+    throw "WebView2 bootstrapper signature check failed: $($signature.Status)"
+}
+
+$zip = Join-Path $repo "dist\Moth-v$version-windows.zip"
+Remove-Item $zip -Force -ErrorAction SilentlyContinue
+Compress-Archive -Path $app -DestinationPath $zip -Force
+
+$iscc = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
+if ($iscc) {
+    $isccPath = $iscc.Source
+} else {
+    $isccPath = @(
+        (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
+        (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe")
+    ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+}
+if (-not $isccPath) { throw "Inno Setup 6 (ISCC.exe) not found. Install it from https://jrsoftware.org/isdl.php." }
+
+& $isccPath "/DMyAppVersion=$version" (Join-Path $PSScriptRoot "moth.iss")
+if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+$setup = Join-Path $repo "dist\Moth-v$version-windows-setup.exe"
+if (-not (Test-Path $setup)) { throw "Setup output missing: $setup" }
+Write-Host "Built dist\Moth-v$version-windows.zip"
+Write-Host "Built dist\Moth-v$version-windows-setup.exe"

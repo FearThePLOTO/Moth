@@ -52,9 +52,29 @@ extra; Windows 10 and 11 already ship WebView2.
 | `mise run web` | Build and lint the UI |
 | `mise run smoke` | Open the real window and verify it rendered |
 | `mise run package` | Standalone folder in `dist/MothIDE` |
+| `mise run package:linux` | Linux release `.run` and `.tar.gz` (Ubuntu 22.04 baseline, needs podman) |
+| `mise run package:windows` | Windows release zip and setup wizard (Windows only) |
 | `mise tasks ls` | List every task |
 
 Run `mise run check` before you push.
+
+## Installer packaging
+
+The release installers live in `packaging/`:
+
+- `packaging/linux/moth-installer.sh.in` is the self-extracting `.run`
+  installer (per-user install, dependency detection, payload and file SHA-256
+  checks, smoke test, uninstaller). `packaging/linux/build.sh` embeds the
+  tarball into it, and `packaging/linux/build-container.sh` builds everything on
+  an Ubuntu 22.04 baseline so the bundle runs on older glibc distros.
+- `packaging/windows/moth.iss` is the Inno Setup 6 wizard (per-user install,
+  shortcuts, uninstaller, WebView2 check). `packaging/windows/build.ps1` builds
+  the zip and the setup wizard; `MicrosoftEdgeWebview2Setup.exe` is the
+  Microsoft bootstrapper, downloaded by the script if absent.
+- `packaging/trim_bundle.py` removes unused Qt/QML/translation files from the
+  Linux bundle after PyInstaller (it runs inside `build-container.sh`).
+
+CI builds and installs both installers in `.github/workflows/packages.yml`.
 
 If mise is not an option, the manual route still works: create a venv,
 `pip install -e ".[dev,ui]"`, and `pnpm --dir web install`. CI uses mise, so the
