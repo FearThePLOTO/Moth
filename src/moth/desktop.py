@@ -42,12 +42,17 @@ else:
     DIST_DIR = REPO_ROOT / "web" / "dist"
 MAX_TRACE_LINES = 1000
 SP_REGISTER = REGISTER_NAME_TO_NUMBER["$sp"]
+_APP_MUTEX_NAME = r"Local\MothIDE_{cedd7068-8e54-4a3f-8e90-0c6579fbc226}"
+_app_mutex_handle = None
 
 
 def _icon_path() -> str | None:
-    candidates = [DIST_DIR / "moth-icon.png", REPO_ROOT / "web" / "public" / "moth-icon.png"]
     if sys.platform == "win32":
-        candidates.insert(0, REPO_ROOT / "moth.ico")
+        # The executable already embeds moth.ico. pywebview's WinForms backend
+        # loads this path with System.Drawing.Icon, which rejects our multi-size
+        # ICO on some .NET runtimes and crashes before the window is shown.
+        return None
+    candidates = [DIST_DIR / "moth-icon.png", REPO_ROOT / "web" / "public" / "moth-icon.png"]
     for candidate in candidates:
         if candidate.is_file():
             return str(candidate)
@@ -1561,6 +1566,21 @@ def _prepare_qt_app() -> None:
     app.setDesktopFileName("moth-ide")
 
 
+def _hold_windows_app_mutex() -> None:
+    """Keep the installer's AppMutex present while the Windows IDE is open."""
+    global _app_mutex_handle
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.argtypes = (ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p)
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    _app_mutex_handle = kernel32.CreateMutexW(None, False, _APP_MUTEX_NAME)
+    if not _app_mutex_handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 def _wire_window_chrome(window, api: MothApi) -> None:
     """Cancel OS closes and re-ask through the UI, which saves then confirms
     via windowClose. No UI yet means close now, never trap the window."""
@@ -1618,6 +1638,7 @@ def main() -> int:
             print("Moth web UI is not built; run pnpm --dir web run build", file=sys.stderr)
             return 1
         return _smoke_test(index, api)
+    _hold_windows_app_mutex()
     if index.is_file():
         window = webview.create_window(
             "Moth IDE",

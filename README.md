@@ -12,9 +12,68 @@ The assembler is complete for the lab instruction set. The interpreter and step 
 
 # How to install
 
-**There is no installer yet. Moth runs from source.** You need git and
-[mise](https://mise.jdx.dev). mise installs Python, Node, pnpm, and every
-dependency for you.
+Download the latest release from
+[GitHub Releases](https://github.com/FearThePLOTO/Moth/releases).
+
+| File | Platform |
+| --- | --- |
+| `Moth-v0.1.0-windows-setup.exe` | Windows 10/11 (x64), the setup wizard |
+| `Moth-v0.1.0-windows.zip` | Windows 10/11 (x64), portable folder |
+| `Moth-v0.1.0-linux-x86_64.run` | Linux (x86_64), self-extracting installer |
+| `Moth-v0.1.0-linux-x86_64.tar.gz` | Linux (x86_64), portable folder |
+
+**Windows.** Run the setup wizard, then open Moth IDE from the Start Menu or
+the desktop shortcut. The wizard installs per user (no admin prompt), offers a
+desktop shortcut, and installs the Microsoft Edge WebView2 Runtime if Windows
+does not already have it. The Windows builds are not code-signed, so
+SmartScreen may show "Windows protected your PC": click **More info** then
+**Run anyway**. The portable zip needs the WebView2 runtime too, which Windows
+10 and 11 usually already have.
+
+**Linux.** The `.run` installer is a single file and works on any common
+x86_64 distro with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora,
+Arch):
+
+```sh
+chmod +x Moth-v0.1.0-linux-x86_64.run
+./Moth-v0.1.0-linux-x86_64.run
+```
+
+It installs for your user only, into `~/.local/opt/moth-ide`, and adds a
+`moth-ide` launcher, a desktop entry, an icon, and an uninstaller. If shared
+libraries are missing it detects your package manager (apt, pacman, dnf,
+zypper), shows the packages, and asks before installing them with sudo. Use
+`--yes` for a non-interactive install. The `tar.gz` is the same bundle if you
+prefer to unpack it yourself:
+
+```sh
+tar -xzf Moth-v0.1.0-linux-x86_64.tar.gz
+./MothIDE/MothIDE
+```
+
+Your settings live in `~/.local/share/Moth` (`%LOCALAPPDATA%\Moth` on Windows)
+and are kept when you upgrade or uninstall.
+
+**Verify a download.** Every release includes `SHA256SUMS.txt`:
+
+```sh
+sha256sum -c SHA256SUMS.txt        # Linux
+```
+
+```powershell
+Get-FileHash .\Moth-v0.1.0-windows-setup.exe -Algorithm SHA256  # Windows
+```
+
+**Uninstall.** Windows: Settings > Apps > Moth IDE. Linux:
+`~/.local/bin/moth-ide-uninstall`.
+
+**Limits.** No macOS, ARM, or 32-bit builds. Linux needs glibc (not Alpine or
+NixOS).
+
+# Run from source
+
+For development you need git and [mise](https://mise.jdx.dev). mise installs
+Python, Node, pnpm, and every dependency for you.
 
 Install mise once:
 
@@ -123,6 +182,13 @@ mise run package
 ```
 
 The output is `dist/MothIDE/`. On Windows, zip it and run `MothIDE.exe`.
+
+Build the release installers:
+
+```sh
+mise run package:linux    # Ubuntu 22.04 baseline via podman -> dist/*.run, *.tar.gz
+mise run package:windows  # Windows only -> dist/*-windows-setup.exe, *-windows.zip
+```
 
 On Linux, Wayland launchers and bars find the app icon through a desktop
 entry, not the window icon. After packaging, install it once:
