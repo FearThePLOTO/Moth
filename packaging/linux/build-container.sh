@@ -3,7 +3,7 @@
 #
 # PyInstaller bundles shared libraries from the build machine, so building on
 # Arch would make the release require a newer glibc than Ubuntu 22.04 has.
-# Run on the host (podman required):
+# Run on the host (podman or docker required):
 #
 #   packaging/linux/build-container.sh [image]
 #
@@ -52,6 +52,9 @@ fi
     ./dist/MothIDE/MothIDE --smoke-test
   packaging/linux/build.sh
 '
+
+echo "Copying artifacts to $repo/dist ..."
+cp "$work"/dist/Moth-v*-linux-x86_64.* "$repo/dist/"
 
 echo "Done:"
 ls -lh "$repo"/dist/Moth-v*-linux-x86_64.* "$work"/dist/Moth-v*-linux-x86_64.* 2>/dev/null || true
