@@ -83,8 +83,8 @@ run = "packaging/linux/build-container.sh"
 [tasks."package:windows"]
 description = "Build the Windows zip and setup wizard in dist/ (Windows only)"
 depends = ["package"]
-run = "pwsh -NoProfile -File packaging/windows/build.ps1"
-run_windows = "pwsh -NoProfile -File packaging/windows/build.ps1"
+run = '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File packaging/windows/build.ps1'
+run_windows = '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File packaging/windows/build.ps1'
 
 [tasks.install-desktop]
 description = "Install the Linux desktop entry and icon so launchers and the bar show the Moth icon (run after packaging)"

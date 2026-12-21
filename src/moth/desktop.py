@@ -45,9 +45,12 @@ SP_REGISTER = REGISTER_NAME_TO_NUMBER["$sp"]
 
 
 def _icon_path() -> str | None:
-    candidates = [DIST_DIR / "moth-icon.png", REPO_ROOT / "web" / "public" / "moth-icon.png"]
     if sys.platform == "win32":
-        candidates.insert(0, REPO_ROOT / "moth.ico")
+        # The executable already embeds moth.ico. pywebview's WinForms backend
+        # loads this path with System.Drawing.Icon, which rejects our multi-size
+        # ICO on some .NET runtimes and crashes before the window is shown.
+        return None
+    candidates = [DIST_DIR / "moth-icon.png", REPO_ROOT / "web" / "public" / "moth-icon.png"]
     for candidate in candidates:
         if candidate.is_file():
             return str(candidate)

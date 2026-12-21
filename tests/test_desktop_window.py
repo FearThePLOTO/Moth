@@ -1,4 +1,6 @@
+import sys
 import time
+from pathlib import Path
 
 from moth.desktop import MothApi, _icon_path, _wire_window_chrome
 
@@ -51,7 +53,14 @@ def _api_with_window():
 
 
 def test_icon_path_exists():
-    assert _icon_path() is not None
+    icon_path = _icon_path()
+    if sys.platform == "win32":
+        # Windows uses the icon embedded in the executable. Passing moth.ico
+        # to pywebview's WinForms backend crashes in System.Drawing.Icon.
+        assert icon_path is None
+    else:
+        assert icon_path is not None
+        assert Path(icon_path).is_file()
 
 
 def test_window_controls_delegate_to_native_window():

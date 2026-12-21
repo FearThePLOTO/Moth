@@ -1,6 +1,6 @@
 # Build the versioned Windows zip and branded Inno Setup wizard.
 #
-# Usage: pwsh -NoProfile -File packaging/windows/build.ps1
+# Usage: mise run package:windows
 # Requires: dist\MothIDE from `mise run package`, Inno Setup 6 (ISCC.exe).
 
 $ErrorActionPreference = "Stop"
@@ -21,6 +21,9 @@ if (-not (Test-Path $webviewSetup)) {
     Write-Host "Downloading Microsoft Edge WebView2 Evergreen Bootstrapper..."
     Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $webviewSetup -UseBasicParsing
 }
+# mise and other shells may prepend PowerShell 7 modules to PSModulePath even
+# when this task runs under Windows PowerShell 5.1. Load its matching module.
+Import-Module (Join-Path $PSHOME "Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1") -ErrorAction Stop
 $signature = Get-AuthenticodeSignature $webviewSetup
 if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch "Microsoft Corporation") {
     Remove-Item $webviewSetup -Force -ErrorAction SilentlyContinue
@@ -36,6 +39,7 @@ if ($iscc) {
     $isccPath = $iscc.Source
 } else {
     $isccPath = @(
+        (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe"),
         (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
         (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe")
     ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
