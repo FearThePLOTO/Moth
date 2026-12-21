@@ -54,6 +54,7 @@ fi
 '
 
 echo "Copying artifacts to $repo/dist ..."
+mkdir -p "$repo/dist"
 cp "$work"/dist/Moth-v*-linux-x86_64.* "$repo/dist/"
 
 echo "Done:"
