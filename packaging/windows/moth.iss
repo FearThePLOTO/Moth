@@ -1,7 +1,7 @@
 ; Inno Setup 6 script for the Moth IDE Windows setup wizard.
 ;
 ; Built by packaging/windows/build.ps1. `mise run package` must have populated
-; dist\MothIDE first. Banner and small images are generated from the Moth icon.
+; dist\MothIDE first. The portrait wizard art comes from the repo's generator.
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.1.0"
@@ -9,6 +9,7 @@
 
 [Setup]
 AppId={{cedd7068-8e54-4a3f-8e90-0c6579fbc226}
+AppMutex=Local\MothIDE_{{cedd7068-8e54-4a3f-8e90-0c6579fbc226}
 AppName=Moth IDE
 AppVersion={#MyAppVersion}
 AppVerName=Moth IDE {#MyAppVersion}
@@ -19,6 +20,8 @@ AppUpdatesURL=https://github.com/FearThePLOTO/Moth/releases
 DefaultDirName={localappdata}\Programs\Moth IDE
 DefaultGroupName=Moth IDE
 DisableProgramGroupPage=yes
+DisableWelcomePage=no
+DisableDirPage=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -52,6 +55,11 @@ Name: "{userdesktop}\Moth IDE"; Filename: "{app}\MothIDE.exe"; WorkingDir: "{app
 ; The bundled Evergreen Bootstrapper needs internet only when WebView2 is absent.
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Installing Microsoft Edge WebView2 Runtime..."; Flags: waituntilterminated runhidden; Check: WebView2Missing
 Filename: "{app}\MothIDE.exe"; Description: "{cm:LaunchProgram,Moth IDE}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; Clean up these app payload paths after Inno removes the registered files.
+Type: files; Name: "{app}\MothIDE.exe"
+Type: filesandordirs; Name: "{app}\_internal"
 
 [Code]
 const
